@@ -1,0 +1,592 @@
+import * as THREE from 'three';
+import {
+  DIALOGUE_NPCS,
+  NPC_ROLES,
+  PEDESTRIAN_COLORS,
+  SKIN_TONES,
+} from '@/game/data/characters/npcsData';
+import { MANDI_CENTER } from '@/constants/gameConstants';
+import { createSeededRandom, normalizeAngle } from '@/utils/math';
+
+const NPC_MAT_CACHE = new Map();
+const makeMat = (c, opts = {}) => {
+  if (!opts.emissive) {
+    const key = `${c}|${opts.roughness ?? 0.78}`;
+    if (NPC_MAT_CACHE.has(key)) return NPC_MAT_CACHE.get(key);
+    const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...opts });
+    NPC_MAT_CACHE.set(key, m);
+    return m;
+  }
+  return new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...opts });
+};
+
+const NPC_GEO_CACHE = new Map();
+const getCachedGeo = (key, factory) => {
+  let g = NPC_GEO_CACHE.get(key);
+  if (!g) {
+    g = factory();
+    NPC_GEO_CACHE.set(key, g);
+  }
+  return g;
+};
+
+const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = false) => {
+  const o = new THREE.Mesh(g, m);
+  o.position.set(x, y, z);
+  o.castShadow = sh;
+  o.receiveShadow = true;
+  return o;
+};
+
+const ROLE_STYLES = {
+  casual: (c) => ({ shirt: c, pants: 0x263248, shoe: 0x222222, hair: 0x111111 }),
+  salwar: (c) => ({ shirt: c, pants: 0xf0ece0, shoe: 0x4a3220, hair: 0x111111, tunic: true, dupatta: 0xe5a93c }),
+  saree: (c) => ({ shirt: c, pants: c, shoe: 0x4a3220, hair: 0x111111, saree: true, dupatta: 0xf4d06f }),
+  student: () => ({ shirt: 0xf2f4f8, pants: 0x1e2c4a, shoe: 0x111111, hair: 0x111111, backpack: 0x2563eb }),
+  office: () => ({ shirt: 0xd8e0ea, pants: 0x1f242d, shoe: 0x1a1512, hair: 0x181818, tie: 0x8b1e24 }),
+  police: () => ({ shirt: 0xc29b61, pants: 0x9e7b47, shoe: 0x1a1512, hair: 0x111111, cap: 0x8b6a3c }),
+  railway: () => ({ shirt: 0xeaf0f6, pants: 0x1d2b44, shoe: 0x181818, hair: 0x181818, vest: 0xea7a1a, cap: 0x1d2b44 }),
+  shopkeeper: () => ({ shirt: 0xf4efe4, pants: 0x8a7d6a, shoe: 0x4a3220, hair: 0x444444, tunic: true }),
+  delivery: () => ({ shirt: 0xe85a20, pants: 0x202630, shoe: 0x181818, hair: 0x111111, backpack: 0xe85a20, cap: 0xe85a20 }),
+};
+
+export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseOffset = 0, options = {}) {
+  const {
+    role = 'casual',
+    bodyScale = 1.0,
+    elder = false,
+    usingPhone = false,
+    idleBehavior = 'stand',
+  } = options;
+
+  const styleFn = ROLE_STYLES[role] || ROLE_STYLES.casual;
+  const st = styleFn(shirtColor);
+  const finalPants = pantsColor || st.pants;
+  const hairCol = elder ? 0xc2c6cc : st.hair;
+
+  const g = new THREE.Group();
+  const shirtM = makeMat(st.shirt);
+  const pantsM = makeMat(finalPants);
+  const skinM = makeMat(skinColor, { roughness: 0.6 });
+  const shoeM = makeMat(st.shoe, { roughness: 0.6 });
+
+  // Torso + Hip + Neck
+  const torso = new THREE.Group();
+  torso.position.set(0, 1.24, 0);
+  torso.add(
+    makeMesh(new THREE.BoxGeometry(0.42 * bodyScale, 0.42, 0.23 * bodyScale), shirtM, 0, 0.1, 0),
+    makeMesh(new THREE.BoxGeometry(0.38 * bodyScale, 0.2, 0.21 * bodyScale), st.tunic || st.saree ? shirtM : pantsM, 0, -0.22, 0)
+  );
+
+  if (st.tunic) {
+    torso.add(makeMesh(new THREE.BoxGeometry(0.41 * bodyScale, 0.26, 0.24 * bodyScale), shirtM, 0, -0.14, 0));
+  }
+  if (st.dupatta) {
+    const sash = makeMesh(new THREE.BoxGeometry(0.11, 0.56, 0.26), makeMat(st.dupatta), 0.04, 0.05, 0, false);
+    sash.rotation.z = -0.35;
+    torso.add(sash);
+  }
+  if (st.saree) {
+    torso.add(makeMesh(new THREE.CylinderGeometry(0.2 * bodyScale, 0.24 * bodyScale, 0.72, 10), shirtM, 0, -0.52, 0));
+  }
+  if (st.tie) {
+    torso.add(makeMesh(new THREE.BoxGeometry(0.06, 0.28, 0.02), makeMat(st.tie), 0, 0.12, 0.125, false));
+  }
+  if (st.vest) {
+    torso.add(makeMesh(new THREE.BoxGeometry(0.44 * bodyScale, 0.34, 0.25 * bodyScale), makeMat(st.vest), 0, 0.1, 0, false));
+  }
+  if (st.backpack) {
+    torso.add(makeMesh(new THREE.BoxGeometry(0.32, 0.38, 0.18), makeMat(st.backpack), 0, 0.08, -0.19));
+  }
+
+  // Head + Facial detail + Hair/Cap (shared unit geometries)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.76, 0);
+  const cranium = makeMesh(getCachedGeo('cranium', () => new THREE.SphereGeometry(0.175, 10, 8)), skinM, 0, 0, 0, true);
+  cranium.scale.set(0.92, 1.08, 0.96);
+  const hairMesh = makeMesh(
+    getCachedGeo('hair', () => new THREE.SphereGeometry(0.186, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+    makeMat(hairCol),
+    0,
+    0.03,
+    -0.01
+  );
+  headGroup.add(cranium, hairMesh);
+  const eyeGeo = getCachedGeo('eye', () => new THREE.SphereGeometry(0.024, 5, 4));
+  const earGeo = getCachedGeo('ear', () => new THREE.SphereGeometry(0.032, 5, 4));
+  const eyeMat = makeMat(0x111111);
+  [-1, 1].forEach((s) => {
+    headGroup.add(
+      makeMesh(eyeGeo, eyeMat, s * 0.06, 0.02, 0.155, false),
+      makeMesh(earGeo, skinM, s * 0.165, -0.01, 0, false)
+    );
+  });
+  if (st.cap) {
+    headGroup.add(
+      makeMesh(getCachedGeo('cap', () => new THREE.CylinderGeometry(0.17, 0.18, 0.09, 10)), makeMat(st.cap), 0, 0.13, 0, false),
+      makeMesh(getCachedGeo('visor', () => new THREE.BoxGeometry(0.22, 0.02, 0.14)), eyeMat, 0, 0.1, 0.16, false)
+    );
+  }
+  if (st.saree || role === 'salwar') {
+    headGroup.add(makeMesh(getCachedGeo('bun', () => new THREE.SphereGeometry(0.075, 6, 5)), makeMat(hairCol), 0, -0.02, -0.19, false));
+  }
+
+  const neck = makeMesh(getCachedGeo('neck', () => new THREE.CylinderGeometry(0.058, 0.068, 0.12, 6)), skinM, 0, 1.6, 0, false);
+
+  // Articulated Arms (shared cylinder/hand geometries)
+  const upperArmGeo = getCachedGeo('uarm', () => new THREE.CylinderGeometry(0.056, 0.05, 0.26, 6));
+  const forearmGeo = getCachedGeo('farm', () => new THREE.CylinderGeometry(0.048, 0.04, 0.25, 6));
+  const handGeo = getCachedGeo('hand', () => new THREE.SphereGeometry(0.048, 6, 5));
+  const makeArm = (side) => {
+    const sh = new THREE.Group();
+    sh.position.set(side * 0.28 * bodyScale, 1.48, 0);
+    sh.add(makeMesh(upperArmGeo, shirtM, 0, -0.13, 0));
+    const el = new THREE.Group();
+    el.position.set(0, -0.26, 0);
+    el.add(
+      makeMesh(forearmGeo, role === 'office' || role === 'police' ? shirtM : skinM, 0, -0.125, 0),
+      makeMesh(handGeo, skinM, 0, -0.27, 0)
+    );
+    sh.add(el);
+    return { sh, el };
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+
+  let phoneMesh = null;
+  if (usingPhone) {
+    phoneMesh = makeMesh(
+      getCachedGeo('phone', () => new THREE.BoxGeometry(0.06, 0.11, 0.014)),
+      makeMat(0x11141c, { emissive: 0x47c1eb, emissiveIntensity: 0.9 }),
+      0,
+      -0.28,
+      0.06,
+      false
+    );
+    rightArm.el.add(phoneMesh);
+  }
+
+  // Articulated Legs (shared geometries)
+  const thighGeo = getCachedGeo('thigh', () => new THREE.CylinderGeometry(0.08, 0.066, 0.42, 7));
+  const calfGeo = getCachedGeo('calf', () => new THREE.CylinderGeometry(0.064, 0.05, 0.39, 7));
+  const shoeGeo = getCachedGeo('shoe', () => new THREE.BoxGeometry(0.11, 0.08, 0.23));
+  const makeLeg = (side) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.115 * bodyScale, 0.86, 0);
+    hip.add(makeMesh(thighGeo, pantsM, 0, -0.21, 0, true));
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.42, 0);
+    knee.add(
+      makeMesh(calfGeo, pantsM, 0, -0.195, 0),
+      makeMesh(shoeGeo, shoeM, 0, -0.4, 0.04)
+    );
+    hip.add(knee);
+    return { hip, knee };
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  g.add(
+    torso,
+    headGroup,
+    neck,
+    leftArm.sh,
+    rightArm.sh,
+    leftLeg.hip,
+    rightLeg.hip
+  );
+  scene.add(g);
+
+  return {
+    g,
+    torso,
+    head: headGroup,
+    a: leftArm.sh,
+    b: rightArm.sh,
+    aEl: leftArm.el,
+    bEl: rightArm.el,
+    c: leftLeg.hip,
+    d: rightLeg.hip,
+    cKn: leftLeg.knee,
+    dKn: rightLeg.knee,
+    ph: phaseOffset,
+    usingPhone,
+    idleBehavior,
+  };
+}
+
+function animateWalkPose(o, t, speedScale = 1) {
+  const s = Math.sin(t * 6 * speedScale + o.ph) * 0.55;
+  o.c.rotation.x = s;
+  o.d.rotation.x = -s;
+  o.cKn.rotation.x = Math.max(0, -Math.cos(t * 6 * speedScale + o.ph)) * 0.48;
+  o.dKn.rotation.x = Math.max(0, Math.cos(t * 6 * speedScale + o.ph)) * 0.48;
+  o.a.rotation.x = -s * 0.78;
+  o.b.rotation.x = s * 0.78;
+  o.aEl.rotation.x = -0.25;
+  o.bEl.rotation.x = -0.25;
+}
+
+export class NPCManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.rnd = createSeededRandom(55);
+    this.people = [];
+    this.mandiWalkers = [];
+    this.districtWalkers = [];
+    this.staticPeople = [];
+    this.npcDensity = 1;
+    this.npcCullDist = 185;
+    this.frameCounter = 0;
+    this._hittableCache = null;
+
+    // Story NPCs with distinct roles & idle behaviors
+    Object.entries(DIALOGUE_NPCS).forEach(([key, d]) => {
+      const o = createPersonRig(
+        scene,
+        d.c,
+        null,
+        key === 'sharma' ? 0xa5703f : 0xb98462,
+        this.rnd() * 6,
+        {
+          role: d.role || 'casual',
+          elder: key === 'sharma',
+          idleBehavior: key === 'sharma' ? 'work' : 'talk',
+        }
+      );
+      o.g.position.set(d.x, 0, d.z);
+      this.people.push({ o, key, x: d.x, z: d.z });
+    });
+
+    // Diverse ambient city walkers
+    for (let i = 0; i < 14; i++) {
+      const role = NPC_ROLES[i % NPC_ROLES.length];
+      const o = createPersonRig(
+        scene,
+        PEDESTRIAN_COLORS[i % PEDESTRIAN_COLORS.length],
+        null,
+        SKIN_TONES[i % SKIN_TONES.length],
+        this.rnd() * 6,
+        {
+          role,
+          bodyScale: 0.92 + this.rnd() * 0.16,
+          elder: i % 5 === 0,
+          usingPhone: i % 4 === 0,
+        }
+      );
+      this.people.push({
+        o,
+        ax: i % 2,
+        line: (Math.floor(this.rnd() * 5) - 2) * 44 + (this.rnd() < 0.5 ? 2.5 : -2.5),
+        pos: (this.rnd() - 0.5) * 200,
+        dir: this.rnd() < 0.5 ? 1 : -1,
+        speed: 1.25 + this.rnd() * 0.45,
+      });
+    }
+
+    // Sabzi Mandi walkers
+    const { x: MX, z: MZ } = MANDI_CENTER;
+    for (let i = 0; i < 5; i++) this.addMandiWalker(MX - 19, MX + 19, MZ - 5, false);
+    for (let i = 0; i < 5; i++) this.addMandiWalker(MX - 19, MX + 19, MZ + 3, false);
+    this.addMandiWalker(MX + 14, MX + 24, MZ + 10, true);
+    this.addMandiWalker(MX + 14, MX + 24, MZ + 11.5, true);
+
+    // Civic district & Mall walkers
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(181, -148, 183, -104);
+    for (let i = 0; i < 4; i++) this.addDistrictWalker(181, -80, 183, -52);
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(181, -36, 183, -8);
+    for (let i = 0; i < 5; i++) this.addDistrictWalker(196.5, -148, 199, -102);
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(196.5, -80, 199, -52);
+    for (let i = 0; i < 4; i++) this.addDistrictWalker(203, -34, 234, -9);
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(205, -135, 233, -135);
+    for (let i = 0; i < 2; i++) this.addDistrictWalker(205, -118, 233, -118);
+  }
+
+  addMandiWalker(x0, x1, z, carry) {
+    const role = carry ? 'delivery' : NPC_ROLES[Math.floor(this.rnd() * NPC_ROLES.length)];
+    const o = createPersonRig(
+      this.scene,
+      PEDESTRIAN_COLORS[Math.floor(this.rnd() * PEDESTRIAN_COLORS.length)],
+      null,
+      SKIN_TONES[Math.floor(this.rnd() * SKIN_TONES.length)],
+      this.rnd() * 6,
+      { role }
+    );
+    if (carry) {
+      o.a.rotation.x = o.b.rotation.x = -1.1;
+      o.aEl.rotation.x = o.bEl.rotation.x = -0.6;
+      o.g.add(makeMesh(new THREE.BoxGeometry(0.65, 0.36, 0.45), makeMat(0xc0392b), 0, 1.18, 0.45, false));
+    }
+    this.mandiWalkers.push({
+      o,
+      x0,
+      x1,
+      z,
+      x: x0 + this.rnd() * (x1 - x0),
+      d: this.rnd() < 0.5 ? 1 : -1,
+      ph: this.rnd() * 6,
+      carry,
+    });
+  }
+
+  addDistrictWalker(x0, z0, x1, z1) {
+    const role = NPC_ROLES[Math.floor(this.rnd() * NPC_ROLES.length)];
+    const o = createPersonRig(
+      this.scene,
+      PEDESTRIAN_COLORS[Math.floor(this.rnd() * PEDESTRIAN_COLORS.length)],
+      null,
+      SKIN_TONES[Math.floor(this.rnd() * SKIN_TONES.length)],
+      this.rnd() * 6,
+      { role, usingPhone: this.rnd() < 0.25 }
+    );
+    this.districtWalkers.push({
+      o,
+      x0,
+      z0,
+      x1,
+      z1,
+      t: this.rnd(),
+      d: this.rnd() < 0.5 ? 1 : -1,
+      L: Math.hypot(x1 - x0, z1 - z0) || 1,
+      ph: this.rnd() * 6,
+    });
+  }
+
+  spawnRolePerson(role, x, y, z, rotY = 0) {
+    const o = createPersonRig(
+      this.scene,
+      0xffffff,
+      null,
+      SKIN_TONES[Math.floor(this.rnd() * SKIN_TONES.length)],
+      this.rnd() * 6,
+      { role, idleBehavior: 'work' }
+    );
+    o.g.position.set(x, y, z);
+    o.g.rotation.y = rotY;
+    this.staticPeople.push(o);
+    return o;
+  }
+
+  spawnStaticPerson(shirt, pants, skin, x, y, z, rotY = 0, seated = false) {
+    const o = createPersonRig(this.scene, shirt, pants, skin, this.rnd() * 6, { role: 'casual' });
+    o.g.position.set(x, y, z);
+    o.g.rotation.y = rotY;
+    if (seated) {
+      o.c.rotation.x = o.d.rotation.x = -1.45;
+      o.cKn.rotation.x = o.dKn.rotation.x = 1.4;
+    }
+    this.staticPeople.push(o);
+    return o;
+  }
+
+  spawnStationPassenger(hx, hz, dx, dz, y) {
+    const role = NPC_ROLES[Math.floor(this.rnd() * NPC_ROLES.length)];
+    const o = createPersonRig(
+      this.scene,
+      PEDESTRIAN_COLORS[Math.floor(this.rnd() * PEDESTRIAN_COLORS.length)],
+      null,
+      SKIN_TONES[Math.floor(this.rnd() * SKIN_TONES.length)],
+      this.rnd() * 6,
+      { role, usingPhone: this.rnd() < 0.35, idleBehavior: 'wait' }
+    );
+    o.g.position.set(hx, y, hz);
+    return { o, hx, hz, dx, dz, y, s: 'w' };
+  }
+
+  stepStationPassenger(p, ph, dt) {
+    if (ph === 1 && p.s === 'h') {
+      p.s = 'o';
+      p.o.g.visible = true;
+      p.o.g.position.set(p.dx, p.y, p.dz);
+    }
+    if (ph === 2 && p.s === 'w') p.s = 'b';
+    if (p.s === 'b' || p.s === 'o') {
+      const tx = p.s === 'b' ? p.dx : p.hx;
+      const tz = p.s === 'b' ? p.dz : p.hz;
+      const gx = tx - p.o.g.position.x;
+      const gz = tz - p.o.g.position.z;
+      const d = Math.hypot(gx, gz);
+      if (d < 0.35) {
+        if (p.s === 'b') {
+          p.s = 'h';
+          p.o.g.visible = false;
+        } else {
+          p.s = 'w';
+        }
+      } else {
+        p.o.g.position.x += (gx / d) * 1.35 * dt;
+        p.o.g.position.z += (gz / d) * 1.35 * dt;
+        p.o.g.rotation.y = Math.atan2(gx, gz);
+        animateWalkPose(p.o, performance.now() / 1000, 1);
+      }
+    } else if (p.s === 'w') {
+      // Waiting on platform: subtle phone check or breathing
+      const t = performance.now() / 1000;
+      p.o.c.rotation.x = p.o.d.rotation.x = p.o.cKn.rotation.x = p.o.dKn.rotation.x = 0;
+      if (p.o.usingPhone) {
+        p.o.b.rotation.x = -0.6;
+        p.o.bEl.rotation.x = -1.1;
+        p.o.head.rotation.x = 0.25;
+      } else {
+        p.o.head.rotation.y = Math.sin(t * 0.8 + p.o.ph) * 0.25;
+      }
+    }
+  }
+
+  setQualityProfile({ npcDensity = 1, npcCullDist = 185 } = {}) {
+    this.npcDensity = Math.max(0.2, Math.min(1, npcDensity));
+    this.npcCullDist = Math.max(55, npcCullDist);
+  }
+
+  getAllHittablePedestrians() {
+    if (!this._hittableCache) {
+      this._hittableCache = [
+        ...this.people.filter((p) => !p.key),
+        ...this.mandiWalkers,
+        ...this.districtWalkers,
+      ];
+    }
+    return this._hittableCache;
+  }
+
+  update(dt, playerX, playerZ) {
+    const t = performance.now() / 1000;
+    this.frameCounter++;
+    const cullSq = this.npcCullDist * this.npcCullDist;
+    const nearAnimSq = 42 * 42;
+    let nearNpc = null;
+
+    const peopleLen = this.people.length || 1;
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i];
+      const g = p.o.g;
+
+      if (p.key) {
+        const dx = playerX - p.x;
+        const dz = playerZ - p.z;
+        const dSq = dx * dx + dz * dz;
+        g.visible = dSq <= cullSq;
+        if (!g.visible) continue;
+
+        const d = Math.sqrt(dSq);
+        if (d < 10) {
+          const a = normalizeAngle(Math.atan2(dx, dz) - g.rotation.y);
+          g.rotation.y += a * Math.min(1, dt * 5);
+        }
+        if (d < 3.2 && (!nearNpc || d < nearNpc.d)) {
+          nearNpc = { k: p.key, d };
+        }
+        if (dSq <= nearAnimSq) {
+          p.o.torso.scale.y = 1 + Math.sin(t * 2 + p.o.ph) * 0.015;
+          if (d < 6) {
+            p.o.b.rotation.x = -0.4 + Math.sin(t * 3.5 + p.o.ph) * 0.25;
+            p.o.bEl.rotation.x = -0.8;
+          } else {
+            p.o.b.rotation.x = -0.1;
+            p.o.bEl.rotation.x = -0.2;
+          }
+        }
+        continue;
+      }
+
+      if (i / peopleLen > this.npcDensity) {
+        g.visible = false;
+        continue;
+      }
+      if (p.down) continue;
+
+      p.pos += p.dir * (p.speed || 1.4) * dt;
+      if (Math.abs(p.pos) > 120) p.dir *= -1;
+      const px = p.ax ? p.pos : p.line;
+      const pz = p.ax ? p.line : p.pos;
+      const dSq = (px - playerX) ** 2 + (pz - playerZ) ** 2;
+      g.visible = dSq <= cullSq;
+      if (!g.visible) continue;
+
+      g.position.set(px, 0, pz);
+      g.rotation.y = p.ax ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
+      if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
+        animateWalkPose(p.o, t, 1);
+        if (p.o.usingPhone && dSq <= nearAnimSq) {
+          p.o.b.rotation.x = -0.55;
+          p.o.bEl.rotation.x = -1.05;
+          p.o.head.rotation.x = 0.2;
+        }
+      }
+    }
+
+    const mandiLen = this.mandiWalkers.length || 1;
+    for (let i = 0; i < this.mandiWalkers.length; i++) {
+      const w = this.mandiWalkers[i];
+      if (w.down) continue;
+      if (i / mandiLen > this.npcDensity) {
+        w.o.g.visible = false;
+        continue;
+      }
+      w.x += w.d * 1.4 * dt;
+      if (w.x > w.x1 || w.x < w.x0) w.d *= -1;
+      const dSq = (w.x - playerX) ** 2 + (w.z - playerZ) ** 2;
+      w.o.g.visible = dSq <= cullSq;
+      if (!w.o.g.visible) continue;
+
+      w.o.g.position.set(w.x, 0, w.z);
+      w.o.g.rotation.y = w.d > 0 ? Math.PI / 2 : -Math.PI / 2;
+      if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
+        animateWalkPose(w.o, t, 1);
+        if (w.carry) {
+          w.o.a.rotation.x = w.o.b.rotation.x = -1.1;
+          w.o.aEl.rotation.x = w.o.bEl.rotation.x = -0.6;
+        }
+      }
+    }
+
+    const distLen = this.districtWalkers.length || 1;
+    for (let i = 0; i < this.districtWalkers.length; i++) {
+      const w = this.districtWalkers[i];
+      if (w.down) continue;
+      if (i / distLen > this.npcDensity) {
+        w.o.g.visible = false;
+        continue;
+      }
+      w.t += (w.d * 1.3 * dt) / w.L;
+      if (w.t > 1 || w.t < 0) {
+        w.d *= -1;
+        w.t = Math.max(0, Math.min(1, w.t));
+      }
+      const wx = w.x0 + (w.x1 - w.x0) * w.t;
+      const wz = w.z0 + (w.z1 - w.z0) * w.t;
+      const dSq = (wx - playerX) ** 2 + (wz - playerZ) ** 2;
+      w.o.g.visible = dSq <= cullSq;
+      if (!w.o.g.visible) continue;
+
+      w.o.g.position.set(wx, 0, wz);
+      w.o.g.rotation.y = Math.atan2((w.x1 - w.x0) * w.d, (w.z1 - w.z0) * w.d);
+      if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
+        animateWalkPose(w.o, t, 1);
+        if (w.o.usingPhone && dSq <= nearAnimSq) {
+          w.o.b.rotation.x = -0.55;
+          w.o.bEl.rotation.x = -1.05;
+        }
+      }
+    }
+
+    // Distance-cull static NPCs beyond view range too
+    for (let i = 0; i < this.staticPeople.length; i++) {
+      const sp = this.staticPeople[i];
+      const dSq = (sp.g.position.x - playerX) ** 2 + (sp.g.position.z - playerZ) ** 2;
+      sp.g.visible = dSq <= cullSq;
+    }
+
+    return nearNpc;
+  }
+
+  resetDowned() {
+    [...this.people, ...this.mandiWalkers, ...this.districtWalkers].forEach((n) => {
+      if (n.down) {
+        n.down = false;
+        n.o.g.rotation.x = 0;
+        n.o.g.visible = true;
+      }
+    });
+  }
+}

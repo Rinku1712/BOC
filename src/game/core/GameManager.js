@@ -1,0 +1,1507 @@
+import { gameEvents } from './EventSystem';
+import { createInitialPlayerState, normalizePlayerState } from './GameState';
+import { loadKeyBindings, loadSettings, saveKeyBindings, saveSettings } from './GameConfig';
+import {
+  FLIGHT_HELP_KEY,
+  TUTORIAL_KEY,
+} from '@/constants/gameConstants';
+import {
+  getDistrictName,
+  isOnBridge,
+  MAP_POIS,
+  riverCenterX,
+  riverHalfWidth,
+} from '@/constants/worldLocations';
+import { LAKE_CENTER } from '@/constants/gameConstants';
+import { DIALOGUE_NPCS, PHONE_CONTACTS, PHONE_GREETINGS } from '@/game/data/characters/npcsData';
+import { WARDROBE_CATALOG } from '@/game/data/characters/wardrobeData';
+import { FOOD_COURT_ITEMS, SHOP_GOODS } from '@/game/data/world/shopGoods';
+import { SHOWROOM_CATALOG } from '@/game/data/vehicles/showroomCatalog';
+import { storageService } from '@/services/storageService';
+import { AudioSystem } from '@/game/systems/AudioSystem';
+import { CollisionSystem } from '@/game/systems/CollisionSystem';
+import { DayNightSystem } from '@/game/systems/DayNightSystem';
+import { WeatherSystem } from '@/game/systems/WeatherSystem';
+import { CameraSystem } from '@/game/systems/CameraSystem';
+import { NavigationSystem } from '@/game/systems/NavigationSystem';
+import { SaveSystem } from '@/game/systems/SaveSystem';
+import { InteractionSystem } from '@/game/systems/InteractionSystem';
+import { PerformanceSystem, resolveEffectiveProfile } from '@/game/systems/PerformanceSystem';
+import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
+import { PlayerController } from '@/game/player/PlayerController';
+import { clampPlayerToWorld, updatePlayerMovement } from '@/game/player/PlayerMovement';
+import { getActivePrompt } from '@/game/player/PlayerInteraction';
+import { VehicleManager } from '@/game/vehicles/VehicleManager';
+import { NPCManager } from '@/game/npcs/NPCManager';
+import { WildlifeManager } from '@/game/npcs/WildlifeManager';
+import { TrafficSignals } from '@/game/traffic/TrafficSignals';
+import { RailwaySystem } from '@/game/traffic/RailwaySystem';
+import { TrafficManager } from '@/game/traffic/TrafficManager';
+import { WorldManager } from '@/game/world/WorldManager';
+import { MissionManager } from '@/game/missions/MissionManager';
+import { PHONE_STORY_EVENTS } from '@/game/data/missions/missionsData';
+
+const PHONE_EVENT_MAP = Object.fromEntries(PHONE_STORY_EVENTS.map((e) => [e.id, e]));
+
+export class GameManager {
+  constructor() {
+    this.initialized = false;
+    this.scene = null;
+    this.camera = null;
+    this.gl = null;
+
+    this.settings = loadSettings();
+    this.keyBindings = loadKeyBindings();
+    this.player = createInitialPlayerState();
+    this.menuTimeMinutes = 17 * 60 + 45;
+
+    this.started = false;
+    this.paused = false;
+    this.cinematic = false;
+    this.showIntroCard = false;
+    this.activeModal = null; // null | 'map' | 'inventory' | 'character' | 'settings' | 'controls' | 'credits' | 'about' | 'saveSlots' | 'loadSlots' | 'shop' | 'mandi' | 'hospital' | 'atm' | 'cinema' | 'food' | 'flightHelp' | 'exitScreen'
+    this.phoneOpen = false;
+    this.dialogue = null;
+    this.ringing = null;
+    this.tutorialStep = -1;
+    this.tutMetrics = { mv: 0, cam: 0, sp: 0, jp: 0, drv: 0, ly: 0 };
+
+    this.keys = {};
+    this.joy = { x: 0, y: 0 };
+
+    this.audio = new AudioSystem();
+    this.saveSystem = new SaveSystem();
+    this.cameraSystem = new CameraSystem();
+    this.collisionSystem = new CollisionSystem();
+    this.interactionSystem = new InteractionSystem();
+    this.performanceSystem = new PerformanceSystem();
+    this.worldStreaming = new WorldStreamingSystem();
+    this.effectiveProfile = resolveEffectiveProfile(this.settings, this.performanceSystem.deviceCaps);
+    this.tabHidden = false;
+
+    this.worldManager = null;
+    this.dayNightSystem = null;
+    this.weatherSystem = null;
+    this.navigationSystem = null;
+    this.playerController = null;
+    this.vehicleManager = null;
+    this.npcManager = null;
+    this.wildlifeManager = null;
+    this.trafficSignals = null;
+    this.railwaySystem = null;
+    this.trafficManager = null;
+    this.missionManager = null;
+
+    this.nearNpc = null;
+    this.nearCar = null;
+    this.nearPlane = null;
+    this.nearBoat = null;
+    this.nearSpot = null;
+    this.nearDoor = null;
+    this.nearLandmark = null;
+    this.activeRoom = null;
+
+    this.lastEventTime = performance.now();
+    this.lastHudEmit = 0;
+    this.lastAutosave = 0;
+    this.lastPoiScan = 0;
+    this.ringTimeout = null;
+    this.cineTimers = [];
+  }
+
+  attachScene({ scene, camera, gl }) {
+    if (this.initialized) return;
+    this.initialized = true;
+    this.scene = scene;
+    this.camera = camera;
+    this.gl = gl;
+
+    this.npcManager = new NPCManager(scene);
+    this.wildlifeManager = new WildlifeManager(scene);
+    this.vehicleManager = new VehicleManager(scene);
+    this.missionManager = new MissionManager(scene);
+    this.navigationSystem = new NavigationSystem(scene);
+    this.weatherSystem = new WeatherSystem(scene);
+    this.trafficSignals = new TrafficSignals(scene);
+    this.railwaySystem = new RailwaySystem(scene, this.collisionSystem, this.npcManager, this.audio);
+    this.trafficManager = new TrafficManager(scene, this.vehicleManager, this.npcManager, this.audio);
+
+    this.worldManager = new WorldManager({
+      scene,
+      collisionSystem: this.collisionSystem,
+      interactionSystem: this.interactionSystem,
+      npcManager: this.npcManager,
+      callbacks: {
+        sitDown: (cfg) => {
+          if (this.playerController) {
+            this.playerController.sitDown(cfg, this.player, this.cameraSystem, (m) => this.toast(m));
+          }
+        },
+        addSeat: (x, z, face, top, label) => {
+          this.interactionSystem.addSpot({
+            x,
+            z,
+            r: 1.2,
+            label: label || '[E] Sit',
+            fn: () => {
+              if (this.playerController) {
+                this.playerController.sitDown({ x, z, face, y: top }, this.player, this.cameraSystem, (m) => this.toast(m));
+              }
+            },
+          });
+        },
+        openWardrobe: () => this.openModal('character', { tab: 'wardrobe' }),
+        openDairyShop: () => this.openModal('shop', { shopType: 'dairy' }),
+        openMandi: () => this.openModal('shop', { shopType: 'mandi' }),
+        openCustomShop: (shopType) => this.openModal('shop', { shopType }),
+        openHospital: () => this.openModal('hospital'),
+        openAtm: () => this.openModal('atm'),
+        openFood: () => this.openModal('shop', { shopType: 'food' }),
+        openCinemaTicket: () => this.openModal('cinema'),
+        openShowroom: (showroomId, vehicleIdx = 0) => this.openModal('showroom', { showroomId, vehicleIdx }),
+        onParkExercise: () => {
+          this.player.st = 100;
+          this.player.hp = Math.min(100, this.player.hp + 15);
+          this.toast('Workout complete at Tau Devi Lal Open Gym (+HP & Stamina)');
+          this.emitSnapshot(true);
+        },
+        watchCinema: (x, z) => {
+          if (!this.player.flags.ticket) {
+            this.toast('Buy a ticket at the counter first');
+            return;
+          }
+          this.player.flags.ticket = 0;
+          this.worldManager.startCinemaShow();
+          this.playerController?.sitDown(
+            { x, z, face: Math.PI / 2, y: 0.5, out: Math.PI },
+            this.player,
+            this.cameraSystem,
+            (m) => this.toast(m)
+          );
+          this.toast('Now showing: Arjun, Pehla Kadam (Original Short)');
+        },
+        onRefuel: () => this.refuelActiveCar(),
+        toast: (m) => this.toast(m),
+      },
+    });
+
+    this.performanceSystem.attachRenderer(gl);
+    this.dayNightSystem = new DayNightSystem(scene, this.worldManager.materials, gl);
+    this.attachPlayer(scene);
+
+    // Index static city meshes for spatial chunk streaming & 3-tier LOD culling
+    const protectedSet = new Set([
+      ...(this.worldManager.interiors?.rooms || []).map((r) => r.roof),
+      ...(this.worldManager.env?.markObjs || []),
+      this.worldManager.water?.lakeGlint,
+      this.worldManager.water?.riverGlint,
+      this.dayNightSystem.sunMesh,
+      this.dayNightSystem.haloMesh,
+      this.dayNightSystem.moonMesh,
+    ].filter(Boolean));
+    this.worldStreaming.indexScene(scene, protectedSet);
+
+    this.applySettings(this.settings);
+    this.emitSnapshot(true);
+  }
+
+  attachPlayer(scene) {
+    if (this.playerController || !scene) return;
+    this.playerController = new PlayerController(scene);
+    this.playerController.applyOutfit(this.player.outfit);
+  }
+
+  toast(message) {
+    gameEvents.emit('toast', message);
+  }
+
+  applyPixelRatio(prof = this.effectiveProfile) {
+    if (!this.gl || typeof window === 'undefined') return;
+    const baseScale = this.settings.resolutionScale ?? 1;
+    const effectiveScale = Math.max(0.45, Math.min(1.0, baseScale + this.performanceSystem.dynamicScaleOffset));
+    const targetPR = Math.min(window.devicePixelRatio || 1, prof.pr) * effectiveScale;
+    this.gl.setPixelRatio(Math.max(0.5, targetPR));
+  }
+
+  applySettings(next) {
+    if (next?.preset !== undefined || next?.resolutionScale !== undefined) {
+      this.performanceSystem.resetAdaptiveScale();
+    }
+    this.settings = { ...this.settings, ...next };
+    saveSettings(this.settings);
+    const prof = resolveEffectiveProfile(this.settings, this.performanceSystem.deviceCaps);
+    this.effectiveProfile = prof;
+
+    this.cameraSystem.applySettings(this.settings.mouseSensitivity, this.settings.invertY);
+    this.audio.applyVolumes(
+      this.settings.masterVolume,
+      this.settings.musicVolume,
+      this.settings.sfxVolume,
+      this.paused
+    );
+
+    if (this.gl) {
+      this.applyPixelRatio(prof);
+      this.gl.shadowMap.enabled = !!prof.shadows;
+    }
+    if (this.dayNightSystem) {
+      this.dayNightSystem.applyShadowSettings(!!prof.shadows, prof.shadowMapSize);
+      this.dayNightSystem.setReflectionQuality(prof.reflectionQuality);
+    }
+    if (this.npcManager) {
+      this.npcManager.setQualityProfile({
+        npcDensity: prof.npcDensity,
+        npcCullDist: prof.npcCullDist,
+      });
+    }
+    if (this.trafficManager) {
+      this.trafficManager.setQualityProfile({
+        trafficDensity: prof.trafficDensity,
+        vehicleCullDist: prof.midCullDist || prof.viewDistMultiplier * 250,
+      });
+    }
+    if (this.wildlifeManager) {
+      this.wildlifeManager.setQualityProfile({
+        density: prof.npcDensity,
+        cullDist: prof.npcCullDist + 40,
+      });
+    }
+    this.worldStreaming.applyProfileToWorld(this.worldManager, this.weatherSystem, prof);
+
+    this.emitSnapshot(true);
+  }
+
+  updateKeyBindings(nextBindings) {
+    this.keyBindings = { ...this.keyBindings, ...nextBindings };
+    saveKeyBindings(this.keyBindings);
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // GAME FLOW: NEW GAME / CONTINUE / LOAD / PAUSE
+  // ============================================
+  hasAnySave() {
+    return !!this.saveSystem.getLatestAvailableSave();
+  }
+
+  getSaveSlots() {
+    return this.saveSystem.getAllSlots();
+  }
+
+  startNewGameStory() {
+    this.resetPlayerAndWorldState(false);
+    this.showIntroCard = true;
+    this.activeModal = null;
+    this.emitSnapshot(true);
+  }
+
+  beginIntroCinematic() {
+    this.showIntroCard = false;
+    this.started = true;
+    this.paused = false;
+    this.cinematic = true;
+    this.player.t = 17 * 60 + 40;
+    this.audio.start();
+
+    this.clearCinematicTimers();
+    gameEvents.emit('cinematicState', { active: true, caption: '', showTitle: false, fadeIn: false });
+
+    this.cineTimers.push(
+      setTimeout(() => {
+        if (this.cinematic) gameEvents.emit('cinematicState', { active: true, fadeIn: true });
+      }, 900),
+      setTimeout(() => {
+        if (this.cinematic) gameEvents.emit('cinematicState', { active: true, caption: 'Every city has a story.' });
+      }, 1800),
+      setTimeout(() => {
+        if (this.cinematic) gameEvents.emit('cinematicState', { active: true, caption: 'Arjun, 22. One bag. ₹500.' });
+      }, 5200),
+      setTimeout(() => {
+        if (this.cinematic) gameEvents.emit('cinematicState', { active: true, caption: 'He didn’t come here to survive.' });
+      }, 8600),
+      setTimeout(() => {
+        if (this.cinematic) gameEvents.emit('cinematicState', { active: true, caption: '', showTitle: true });
+      }, 12000),
+      setTimeout(() => {
+        if (this.cinematic) this.endIntroCinematic();
+      }, 16500)
+    );
+
+    this.emitSnapshot(true);
+  }
+
+  clearCinematicTimers() {
+    this.cineTimers.forEach((t) => clearTimeout(t));
+    this.cineTimers = [];
+  }
+
+  endIntroCinematic() {
+    this.clearCinematicTimers();
+    this.cinematic = false;
+    this.player.t = 8 * 60;
+    gameEvents.emit('cinematicState', { active: false });
+    if (!storageService.getItem(TUTORIAL_KEY)) {
+      this.startTutorial(0);
+    } else {
+      this.toast('Chapter 1 — A New Beginning');
+    }
+    this.emitSnapshot(true);
+  }
+
+  continueLatestSave() {
+    const latest = this.saveSystem.getLatestAvailableSave();
+    if (!latest) {
+      this.toast('No saved game found');
+      return false;
+    }
+    this.applyLoadedSave(latest);
+    this.launchLoadedSession();
+    return true;
+  }
+
+  loadSaveSlot(slot) {
+    const data = this.saveSystem.getSlotInfo(slot);
+    if (!data) {
+      this.toast('Save slot is empty');
+      return false;
+    }
+    this.applyLoadedSave(data);
+    this.activeModal = null;
+    if (!this.started) {
+      this.launchLoadedSession();
+    } else {
+      this.setPause(false);
+      this.toast(`Loaded Slot ${slot}`);
+    }
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  saveToSlot(slot) {
+    const ok = this.saveSystem.saveSlot(slot, this.player, this.activeRoom?.name || null);
+    this.toast(ok ? `Saved to Slot ${slot}` : 'Save failed: storage unavailable');
+    this.emitSnapshot(true);
+    return ok;
+  }
+
+  applyLoadedSave(saveData) {
+    this.resetWorldEntities();
+    this.player = normalizePlayerState(saveData.P);
+    this.missionManager?.syncWithPlayer(this.player);
+    this.playerController?.applyOutfit(this.player.outfit);
+  }
+
+  launchLoadedSession() {
+    this.started = true;
+    this.paused = false;
+    this.cinematic = false;
+    this.showIntroCard = false;
+    this.activeModal = null;
+    this.audio.start();
+    this.applySettings(this.settings);
+    gameEvents.emit('loadingScreen', true);
+    setTimeout(() => {
+      gameEvents.emit('loadingScreen', false);
+      this.toast('Welcome back to Panipat, Arjun');
+    }, 1800);
+    this.emitSnapshot(true);
+  }
+
+  setPause(paused) {
+    if (!this.started || this.cinematic) return;
+    this.paused = paused;
+    if (paused) {
+      document.exitPointerLock?.();
+      this.saveSystem.saveAutosave(this.player);
+    }
+    this.audio.applyVolumes(
+      this.settings.masterVolume,
+      this.settings.musicVolume,
+      this.settings.sfxVolume,
+      this.paused
+    );
+    this.audio.setCarEngine(!paused && !!this.vehicleManager?.drivingCar, this.vehicleManager?.drivingCar?.userData.v || 0);
+    this.audio.setCraftSound(
+      !paused && (!!this.vehicleManager?.sailingBoat || (!!this.vehicleManager?.flyingPlane && this.vehicleManager.flyingPlane.eng)),
+      55
+    );
+    this.emitSnapshot(true);
+  }
+
+  returnToMainMenu() {
+    this.saveSystem.saveAutosave(this.player);
+    this.resetWorldEntities();
+    this.started = false;
+    this.paused = false;
+    this.cinematic = false;
+    this.showIntroCard = false;
+    this.activeModal = null;
+    this.phoneOpen = false;
+    this.dialogue = null;
+    this.tutorialStep = -1;
+    this.audio.setCarEngine(false, 0);
+    this.audio.setCraftSound(false, 50);
+    this.emitSnapshot(true);
+  }
+
+  restartGame() {
+    this.resetPlayerAndWorldState(true);
+    this.setPause(false);
+    this.toast('Game restarted');
+  }
+
+  restartCurrentMission() {
+    if (this.missionManager?.restartCurrentMission(this.player, (m) => this.toast(m))) {
+      this.setPause(false);
+      this.emitSnapshot(true);
+    }
+  }
+
+  resetWorldEntities() {
+    this.vehicleManager?.resetAll(this.player, this.audio);
+    this.trafficManager?.reset(this.player);
+    this.railwaySystem?.reset();
+    this.npcManager?.resetDowned();
+    this.worldManager?.reset();
+    if (this.playerController) {
+      this.playerController.sitting = null;
+      this.playerController.swimming = false;
+    }
+    this.navigationSystem?.clearWaypoint();
+    this.dialogue = null;
+    this.cancelIncomingRing();
+    this.lastEventTime = performance.now();
+  }
+
+  resetPlayerAndWorldState(keepStarted) {
+    this.resetWorldEntities();
+    this.player = createInitialPlayerState();
+    this.missionManager?.syncWithPlayer(this.player);
+    this.playerController?.applyOutfit(this.player.outfit);
+    if (!keepStarted) {
+      this.started = false;
+    }
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // MODALS, MAP, PHONE, TUTORIAL
+  // ============================================
+  openModal(modalName, payload = null) {
+    if (modalName) {
+      document.exitPointerLock?.();
+    }
+    this.activeModal = modalName ? { name: modalName, payload } : null;
+    this.emitSnapshot(true);
+  }
+
+  closeModal() {
+    this.activeModal = null;
+    this.emitSnapshot(true);
+  }
+
+  toggleMap(force) {
+    if (!this.started || this.cinematic) return;
+    const isCurrentlyMap = this.activeModal?.name === 'map';
+    const next = force === undefined ? !isCurrentlyMap : force;
+    if (next) {
+      this.openModal('map');
+    } else if (isCurrentlyMap) {
+      this.closeModal();
+    }
+  }
+
+  togglePhone(force) {
+    if (!this.started || this.cinematic) return;
+    const next = force === undefined ? !this.phoneOpen : force;
+    this.phoneOpen = next;
+    if (next) {
+      document.exitPointerLock?.();
+      this.player.msgs.forEach((m) => {
+        m.read = 1;
+      });
+    }
+    this.emitSnapshot(true);
+  }
+
+  setWaypoint(x, z, label = null) {
+    this.navigationSystem?.setWaypoint(x, z, label);
+    this.toast(label ? `Waypoint set: ${label}` : 'Waypoint set');
+    this.emitSnapshot(true);
+  }
+
+  clearWaypoint() {
+    this.navigationSystem?.clearWaypoint();
+    this.emitSnapshot(true);
+  }
+
+  startTutorial(step) {
+    if (step >= 7) {
+      this.endTutorial();
+      return;
+    }
+    this.tutorialStep = step;
+    this.tutMetrics = { mv: 0, cam: 0, sp: 0, jp: 0, drv: 0, ly: this.cameraSystem.yaw };
+    this.emitSnapshot(true);
+  }
+
+  endTutorial() {
+    this.tutorialStep = -1;
+    storageService.setItem(TUTORIAL_KEY, '1');
+    this.toast('Chapter 1 — A New Beginning');
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // DIALOGUE & PHONE INTERACTIONS
+  // ============================================
+  openDialogue(npcKey) {
+    const npc = DIALOGUE_NPCS[npcKey];
+    if (!npc) return;
+    document.exitPointerLock?.();
+    this.dialogue = { npcKey, npc, index: 0 };
+    this.emitSnapshot(true);
+  }
+
+  advanceDialogue() {
+    if (!this.dialogue) return;
+    const { npc, index } = this.dialogue;
+    if (index < npc.l.length - 1) {
+      this.dialogue = { ...this.dialogue, index: index + 1 };
+      this.emitSnapshot(true);
+    } else if (!npc.ch) {
+      this.closeDialogue();
+    }
+  }
+
+  chooseDialogueOption(optIndex) {
+    if (!this.dialogue) return;
+    if (optIndex === 0) {
+      this.player.money += 300;
+      this.player.flags.rahulJob = 1;
+      this.player.bankLog.unshift({ id: `job_${Date.now()}`, label: 'Rahul Logistics Payout', amount: 300, ts: Date.now() });
+      this.toast('You took Rahul’s job  +₹300');
+    } else {
+      this.player.flags.rahulWary = 1;
+      this.toast('Rahul smiles. He doesn’t like being questioned.');
+    }
+    this.closeDialogue();
+  }
+
+  closeDialogue() {
+    if (!this.dialogue) return;
+    this.player.flags[this.dialogue.npcKey] = 1;
+    this.dialogue = null;
+    this.missionManager?.checkProgress(this.player, (m) => this.toast(m));
+    this.emitSnapshot(true);
+  }
+
+  callContact(contactKey) {
+    const c = PHONE_CONTACTS[contactKey];
+    const lines = PHONE_GREETINGS[contactKey] || ['Hello?'];
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    this.player.calls.push({ who: c?.name || contactKey, r: 'outgoing', ts: Date.now() });
+    this.toast(`${c?.name || contactKey}: “${line}”`);
+    this.emitSnapshot(true);
+  }
+
+  respondToMessage(msgId, optIndex) {
+    const msg = this.player.msgs.find((m) => m.id === msgId);
+    if (!msg || msg.done) return;
+    const ev = this.missionManager && PHONE_EVENT_MAP[msg.id];
+    if (ev && ev.opts[optIndex]) {
+      const opt = ev.opts[optIndex];
+      if (opt.sideId) this.missionManager.addSideMission(opt.sideId, this.player, (m) => this.toast(m));
+      if (opt.repDelta) this.player.rep += opt.repDelta;
+    }
+    msg.done = 1;
+    this.emitSnapshot(true);
+  }
+
+  triggerIncomingCall(ev) {
+    this.player.fired.push(ev.id);
+    this.lastEventTime = performance.now();
+    if (ev.type === 'msg') {
+      this.pushPhoneMessage(ev, '');
+      return;
+    }
+    this.ringing = { ev, answered: false };
+    this.audio.ding();
+    clearTimeout(this.ringTimeout);
+    this.ringTimeout = setTimeout(() => this.missIncomingCall('missed'), 20000);
+    this.emitSnapshot(true);
+  }
+
+  answerIncomingCall() {
+    if (!this.ringing) return;
+    clearTimeout(this.ringTimeout);
+    this.player.calls.push({ who: this.ringing.ev.who, r: 'answered', ts: Date.now() });
+    this.ringing = { ...this.ringing, answered: true };
+    this.emitSnapshot(true);
+  }
+
+  chooseCallOption(optIndex) {
+    if (!this.ringing) return;
+    const opt = this.ringing.ev.opts[optIndex];
+    if (opt) {
+      if (opt.sideId) this.missionManager?.addSideMission(opt.sideId, this.player, (m) => this.toast(m));
+      if (opt.repDelta) this.player.rep += opt.repDelta;
+    }
+    this.ringing = null;
+    this.emitSnapshot(true);
+  }
+
+  missIncomingCall(reason) {
+    if (!this.ringing) return;
+    clearTimeout(this.ringTimeout);
+    const ev = this.ringing.ev;
+    this.player.calls.push({ who: ev.who, r: reason, ts: Date.now() });
+    this.pushPhoneMessage(ev, reason === 'declined' ? '(Declined call) ' : '(Missed call) ');
+    this.ringing = null;
+    this.emitSnapshot(true);
+  }
+
+  cancelIncomingRing() {
+    clearTimeout(this.ringTimeout);
+    this.ringing = null;
+  }
+
+  pushPhoneMessage(ev, prefix) {
+    this.player.msgs.push({
+      id: ev.id,
+      who: ev.who,
+      txt: (prefix || '') + ev.line,
+      read: 0,
+      done: 0,
+    });
+    this.toast('Message from ' + ev.who);
+    this.audio.ding();
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // INVENTORY, SHOPS, BANK, WARDROBE, CAMERA
+  // ============================================
+  buyShopItem(itemId) {
+    const g = SHOP_GOODS.find((x) => x.id === itemId);
+    if (!g) return;
+    if (this.player.money < g.price) {
+      this.toast('Not enough money');
+      return;
+    }
+    this.player.money -= g.price;
+    this.player.inv[g.id] = (this.player.inv[g.id] || 0) + 1;
+    this.toast(`Bought ${g.name}`);
+    this.emitSnapshot(true);
+  }
+
+  consumeInventoryItem(itemId) {
+    const g = SHOP_GOODS.find((x) => x.id === itemId);
+    if (!g || !g.edible) return;
+    if (!(this.player.inv[itemId] > 0)) {
+      this.toast('None left');
+      return;
+    }
+    this.player.inv[itemId]--;
+    this.player.st = Math.min(100, this.player.st + (g.st || 0));
+    this.player.hp = Math.min(100, this.player.hp + (g.hp || 0));
+    this.toast(itemId === 'firstaid' ? 'First-aid kit applied (+45 HP)' : `Used ${g.name}`);
+    this.emitSnapshot(true);
+  }
+
+  eatFoodCourtItem(index) {
+    const item = FOOD_COURT_ITEMS[index];
+    if (!item) return;
+    if (this.player.money < item.price) {
+      this.toast('Not enough money');
+      return;
+    }
+    this.player.money -= item.price;
+    this.player.st = Math.min(100, this.player.st + item.st);
+    this.player.hp = Math.min(100, this.player.hp + item.hp);
+    this.toast(`Enjoyed the ${item.name}`);
+    this.emitSnapshot(true);
+  }
+
+  hospitalTreat() {
+    if (this.player.money < 150) {
+      this.toast('Not enough money');
+      return;
+    }
+    this.player.money -= 150;
+    this.player.hp = 100;
+    this.player.st = 100;
+    this.toast('Treated. Health fully restored.');
+    this.closeModal();
+  }
+
+  buyCinemaTicket() {
+    if (this.player.flags.ticket) {
+      this.toast('You already have a ticket');
+      return;
+    }
+    if (this.player.money < 150) {
+      this.toast('Not enough money');
+      return;
+    }
+    this.player.money -= 150;
+    this.player.flags.ticket = 1;
+    this.toast('Ticket bought. Take a seat in the cinema hall.');
+    this.closeModal();
+  }
+
+  bankWithdraw(amount) {
+    if ((this.player.bank || 0) < amount) {
+      this.toast('Insufficient bank balance');
+      return;
+    }
+    this.player.bank -= amount;
+    this.player.money += amount;
+    this.player.bankLog.unshift({ id: `wd_${Date.now()}`, label: 'ATM Withdrawal', amount, ts: Date.now() });
+    this.emitSnapshot(true);
+  }
+
+  bankDeposit(amount) {
+    if (this.player.money < amount) {
+      this.toast('Not enough cash');
+      return;
+    }
+    this.player.money -= amount;
+    this.player.bank = (this.player.bank || 0) + amount;
+    this.player.bankLog.unshift({ id: `dp_${Date.now()}`, label: 'ATM Deposit', amount: -amount, ts: Date.now() });
+    this.emitSnapshot(true);
+  }
+
+  purchaseShowroomVehicle(showroomId, vehicleIdx, colorHex) {
+    const showroom = SHOWROOM_CATALOG[showroomId];
+    const spec = showroom?.vehicles?.[vehicleIdx];
+    if (!showroom || !spec) return false;
+
+    if (!Array.isArray(this.player.ownedVehicles)) {
+      this.player.ownedVehicles = [];
+    }
+    const ownedKey = `${showroomId}:${spec.type}`;
+    const already = this.player.ownedVehicles.find((v) => v.key === ownedKey);
+    if (already) {
+      return this.deliverOwnedVehicle(showroomId, vehicleIdx, colorHex);
+    }
+
+    const cash = this.player.money || 0;
+    const bank = this.player.bank || 0;
+    if (cash + bank < spec.price) {
+      this.toast(`Need ₹${spec.price.toLocaleString('en-IN')} (Cash + Bank)`);
+      return false;
+    }
+
+    let remaining = spec.price;
+    if (cash >= remaining) {
+      this.player.money -= remaining;
+    } else {
+      remaining -= cash;
+      this.player.money = 0;
+      this.player.bank -= remaining;
+    }
+    this.player.bankLog.unshift({
+      id: `veh_${Date.now()}`,
+      label: `Bought ${spec.modelName}`,
+      amount: -spec.price,
+      ts: Date.now(),
+    });
+    const chosenHex = colorHex ?? spec.colors?.[0]?.hex;
+    this.player.ownedVehicles.push({
+      key: ownedKey,
+      showroomId,
+      type: spec.type,
+      modelName: spec.modelName,
+      colorHex: chosenHex,
+    });
+    this.vehicleManager?.spawnOwnedVehicle(ownedKey, spec.type, chosenHex, showroom.deliverySpawn);
+    this.toast(`${spec.modelName} delivered outside ${showroom.name}!`);
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  deliverOwnedVehicle(showroomId, vehicleIdx, colorHex) {
+    const showroom = SHOWROOM_CATALOG[showroomId];
+    const spec = showroom?.vehicles?.[vehicleIdx];
+    if (!showroom || !spec) return false;
+
+    const ownedKey = `${showroomId}:${spec.type}`;
+    const entry = this.player.ownedVehicles?.find((v) => v.key === ownedKey);
+    if (!entry) return false;
+    const hex = colorHex ?? entry.colorHex ?? spec.colors?.[0]?.hex;
+    entry.colorHex = hex;
+    this.vehicleManager?.spawnOwnedVehicle(ownedKey, spec.type, hex, showroom.deliverySpawn);
+    this.toast(`${spec.modelName} ready at ${showroom.name} Delivery Bay`);
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  selectOutfitOption(categoryName, optionIndex) {
+    const group = WARDROBE_CATALOG[categoryName];
+    if (!group) return;
+    const opt = group.options[optionIndex];
+    if (!opt) return;
+    const ownKey = group.key + optionIndex;
+    if (opt.price > 0 && !this.player.owned.includes(ownKey)) {
+      if (this.player.money < opt.price) {
+        this.toast('Not enough money');
+        return;
+      }
+      this.player.money -= opt.price;
+      this.player.owned.push(ownKey);
+    }
+    this.player.outfit[group.key] = optionIndex;
+    this.playerController?.applyOutfit(this.player.outfit);
+    this.emitSnapshot(true);
+  }
+
+  refuelActiveCar() {
+    const car = this.vehicleManager?.drivingCar || this.nearCar;
+    if (!car) {
+      this.toast('Bring a vehicle near the pump to refuel');
+      return;
+    }
+    if (car.userData.fuel >= 99) {
+      this.toast('Tank is already full');
+      return;
+    }
+    if (this.player.money < 50) {
+      this.toast('Need ₹50 to refuel');
+      return;
+    }
+    this.player.money -= 50;
+    car.userData.fuel = 100;
+    car.userData.cond = 100;
+    this.toast('Vehicle refueled and serviced (-₹50)');
+    this.emitSnapshot(true);
+  }
+
+  sleepAndSave() {
+    this.player.t = 7 * 60;
+    this.player.hp = 100;
+    this.player.st = 100;
+    this.playerController?.standUp(this.player);
+    this.saveSystem.saveAutosave(this.player);
+    this.toast('Slept until 07:00. Game saved.');
+    this.emitSnapshot(true);
+  }
+
+  capturePhoto() {
+    if (!this.gl || !this.gl.domElement) return null;
+    try {
+      // Render one fresh frame before capturing
+      this.gl.render(this.scene, this.camera);
+      const dataUrl = this.gl.domElement.toDataURL('image/jpeg', 0.82);
+      const loc = getDistrictName(this.player.x, this.player.z, this.activeRoom?.name || null);
+      this.audio.cameraShutter();
+      const gallery = this.saveSystem.savePhoto(dataUrl, loc);
+      this.toast('Photo saved to Gallery');
+      this.emitSnapshot(true);
+      return gallery;
+    } catch {
+      this.toast('Unable to capture screenshot');
+      return null;
+    }
+  }
+
+  deletePhoto(id) {
+    this.saveSystem.deletePhoto(id);
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // INPUT HANDLING
+  // ============================================
+  handleKeyDown(e) {
+    this.keys[e.code] = 1;
+    const kb = this.keyBindings;
+
+    if (e.code === 'Escape') {
+      if (this.dialogue) {
+        this.closeDialogue();
+        return;
+      }
+      if (this.activeModal) {
+        this.closeModal();
+        return;
+      }
+      if (this.phoneOpen) {
+        this.togglePhone(false);
+        return;
+      }
+      if (this.started && !this.cinematic) {
+        this.setPause(!this.paused);
+      }
+      return;
+    }
+
+    if (!this.started || this.cinematic) return;
+
+    if (e.code === kb.map && !e.repeat) {
+      this.toggleMap();
+      return;
+    }
+    if (e.code === kb.phone && !e.repeat) {
+      this.togglePhone();
+      return;
+    }
+    if (e.code === kb.inventory && !e.repeat) {
+      e.preventDefault();
+      if (this.activeModal?.name === 'inventory' || this.activeModal?.name === 'character') {
+        this.closeModal();
+      } else if (!this.paused) {
+        this.openModal('inventory');
+      }
+      return;
+    }
+
+    if (this.paused || this.activeModal) return;
+
+    if (e.code === kb.rain && !e.repeat) {
+      this.player.rain = !this.player.rain;
+      this.toast(this.player.rain ? 'Weather: Rain' : 'Weather: Clear');
+      this.emitSnapshot(true);
+    }
+
+    if (e.code === kb.timeScale && !e.repeat) {
+      const next = this.settings.timeScale === 1 ? 5 : this.settings.timeScale === 5 ? 0 : 1;
+      this.applySettings({ timeScale: next });
+      this.toast('Time ' + (next === 0 ? 'paused' : next + 'x'));
+    }
+
+    if (e.code === kb.camera && !e.repeat) {
+      const idx = this.cameraSystem.cycleDistance();
+      this.toast(`Camera ${idx} of 3`);
+    }
+
+    if (e.code === kb.paint && !e.repeat && this.vehicleManager?.drivingCar) {
+      this.vehicleManager.carController.repaint(this.vehicleManager.drivingCar);
+      this.toast('Vehicle repainted');
+    }
+
+    if (e.code === kb.headlights && !e.repeat && this.vehicleManager?.drivingCar) {
+      const mode = this.vehicleManager.carController.cycleHeadlights();
+      this.toast('Headlights: ' + mode);
+      this.emitSnapshot(true);
+    }
+
+    if (e.code === kb.interact && !e.repeat) {
+      this.interact();
+    }
+
+    if (e.code === kb.enterExitSpecial && !e.repeat && !this.dialogue) {
+      this.specialActionF();
+    }
+
+    // Plane controls
+    const fly = this.vehicleManager?.flyingPlane;
+    if (fly && !e.repeat) {
+      if (e.code === 'Space' && !fly.eng && fly.y <= fly.T.h + 0.03) {
+        if (fly.cond <= 0) this.toast('Aircraft is damaged');
+        else if (fly.fuel <= 0) this.toast('No fuel');
+        else {
+          fly.eng = true;
+          this.toast('Engine started');
+        }
+      }
+      if (e.code === kb.gear) {
+        if (fly.y <= fly.T.h + 0.03) this.toast('Gear can only retract in the air');
+        else {
+          fly.gearDown = !fly.gearDown;
+          this.toast(fly.gearDown ? 'Landing gear down' : 'Landing gear up');
+        }
+      }
+      if (e.code === kb.planeCamera) {
+        fly.view = (fly.view + 1) % 3;
+        fly.cd = fly.T.cd * [1, 0.45, 0.18][fly.view];
+      }
+    }
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+    }
+  }
+
+  handleKeyUp(e) {
+    this.keys[e.code] = 0;
+  }
+
+  interact() {
+    if (this.cinematic || this.activeModal || this.paused) return;
+    if (this.dialogue) {
+      this.advanceDialogue();
+      return;
+    }
+    if (this.playerController?.sitting) {
+      if (this.playerController.sitting.bed) {
+        this.openModal('confirmSleep');
+      } else {
+        this.playerController.standUp(this.player);
+      }
+      return;
+    }
+    if (this.vehicleManager?.flyingPlane) return;
+    if (this.nearPlane && !this.vehicleManager?.drivingCar) {
+      this.enterSelectedPlane(this.nearPlane);
+      return;
+    }
+    if (this.vehicleManager?.drivingCar) {
+      this.vehicleManager.exitCar(this.player, this.audio, this.collisionSystem);
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.nearSpot) {
+      this.nearSpot.fn();
+      return;
+    }
+    if (this.nearNpc) {
+      this.openDialogue(this.nearNpc.k);
+      return;
+    }
+    if (this.nearCar) {
+      this.trafficManager?.claimVehicle(this.nearCar);
+      this.vehicleManager?.enterCar(this.nearCar, this.player, (m) => this.toast(m));
+      this.emitSnapshot(true);
+    }
+  }
+
+  specialActionF() {
+    if (this.vehicleManager?.sailingBoat) {
+      this.vehicleManager.exitBoat(this.player, this.audio, (m) => this.toast(m));
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.vehicleManager?.flyingPlane) {
+      this.vehicleManager.exitPlane(this.player, this.audio, (m) => this.toast(m));
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.nearPlane && !this.vehicleManager?.drivingCar) {
+      this.enterSelectedPlane(this.nearPlane);
+      return;
+    }
+    if (this.nearBoat && !this.vehicleManager?.drivingCar) {
+      this.vehicleManager?.enterBoat(this.nearBoat, (m) => this.toast(m));
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.nearDoor && !this.vehicleManager?.drivingCar) {
+      const target = this.nearDoor.out ? this.nearDoor.d.i : this.nearDoor.d.o;
+      this.player.x = target[0];
+      this.player.z = target[1];
+      this.player.y = this.collisionSystem.getGroundY(this.player.x, this.player.z, this.player.y);
+      this.collisionSystem.resolveEntity(this.player, 0.58, false);
+      this.player.face = this.nearDoor.out ? this.nearDoor.d.fe : this.nearDoor.d.fx;
+      this.cameraSystem.yaw = this.player.face + Math.PI;
+      this.toast(this.nearDoor.out ? `Entered ${this.nearDoor.d.n}` : 'Outside');
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.vehicleManager?.drivingCar) {
+      this.vehicleManager.exitCar(this.player, this.audio, this.collisionSystem);
+      this.emitSnapshot(true);
+      return;
+    }
+    if (this.nearCar) {
+      this.trafficManager?.claimVehicle(this.nearCar);
+      this.vehicleManager?.enterCar(this.nearCar, this.player, (m) => this.toast(m));
+      this.emitSnapshot(true);
+    }
+  }
+
+  enterSelectedPlane(plane) {
+    this.vehicleManager.enterPlane(plane, this.player, (m) => this.toast(m), () => {
+      if (!storageService.getItem(FLIGHT_HELP_KEY)) {
+        storageService.setItem(FLIGHT_HELP_KEY, '1');
+        this.openModal('flightHelp');
+      }
+    });
+    this.emitSnapshot(true);
+  }
+
+  // ============================================
+  // MAIN 60FPS FRAME TICK
+  // ============================================
+  tick(rawDt) {
+    if (!this.initialized) return;
+    if (this.tabHidden || (typeof document !== 'undefined' && document.hidden)) return;
+    const dt = Math.min(rawDt, 0.05);
+
+    const isSimRunning =
+      this.started && !this.paused && !this.cinematic && !this.dialogue && !this.activeModal;
+
+    if (
+      this.performanceSystem.recordFrame(rawDt, isSimRunning, this.settings.preset === 'auto', () => {
+        this.applyPixelRatio(this.effectiveProfile);
+      }) &&
+      this.settings.showFps
+    ) {
+      this.emitSnapshot(false);
+    }
+
+    if (isSimRunning) {
+      this.stepSimulation(dt);
+    } else if (this.cinematic) {
+      this.npcManager.update(dt, this.player.x, this.player.z);
+    }
+
+    // Update visuals & camera (keep Arjun visible on two-wheelers)
+    const drivingCar = this.vehicleManager.drivingCar;
+    const isRidingBike = drivingCar?.userData?.T?.category === 'bike';
+    const isVisible = (!drivingCar || isRidingBike) && !this.vehicleManager.flyingPlane;
+    this.playerController?.updateVisuals(this.player, isVisible, drivingCar);
+
+    this.cameraSystem.update(this.camera, dt, {
+      started: this.started,
+      cinematic: this.cinematic,
+      player: this.player,
+      fly: this.vehicleManager.flyingPlane,
+      boat: this.vehicleManager.sailingBoat,
+      activeRoom: this.activeRoom,
+    });
+
+    const prof = this.effectiveProfile;
+    const viewDist = prof.viewDistMultiplier;
+    const displayMinutes = this.started ? this.player.t : this.menuTimeMinutes;
+
+    this.worldStreaming.update(
+      this.camera.position.x,
+      this.camera.position.z,
+      prof.detailCullDist,
+      performance.now(),
+      prof.midCullDist
+    );
+    this.vehicleManager?.updateVisibility(this.player.x, this.player.z, prof.midCullDist);
+    this.dayNightSystem.update(
+      displayMinutes,
+      this.player.rain,
+      this.player,
+      this.camera.position,
+      viewDist,
+      this.worldManager.water
+    );
+    this.weatherSystem.update(dt, this.started && this.player.rain, this.player.x, this.player.z);
+    this.worldManager.update(dt, this.player, (m) => this.toast(m), prof.presetKey !== 'low');
+
+    if (isSimRunning) {
+      const now = performance.now();
+      const emitInterval = prof.presetKey === 'low' ? 160 : 95;
+      if (now - this.lastHudEmit > emitInterval) {
+        this.lastHudEmit = now;
+        this.emitSnapshot(false);
+      }
+      if (now - this.lastAutosave > 10000) {
+        this.lastAutosave = now;
+        this.saveSystem.saveAutosave(this.player);
+      }
+    }
+  }
+
+  stepSimulation(dt) {
+    const P = this.player;
+    // Exact 10-minute cycle at 1x: 7 min daytime (06:00-18:00) + 3 min nighttime (18:00-06:00)
+    const dayNightRate = P.t >= 360 && P.t < 1080 ? 720 / 420 : 720 / 180;
+    P.t = (P.t + dt * dayNightRate * this.settings.timeScale) % 1440;
+
+    // Stand up on movement
+    if (
+      this.playerController.sitting &&
+      (this.keys.KeyW || this.keys.KeyA || this.keys.KeyS || this.keys.KeyD)
+    ) {
+      this.playerController.standUp(P);
+    }
+
+    const driving = this.vehicleManager.drivingCar;
+    const flying = this.vehicleManager.flyingPlane;
+    const sailing = this.vehicleManager.sailingBoat;
+    const inAnyVehicle = !!(driving || flying || sailing);
+
+    // Swimming check
+    const wasSwimming = this.playerController.swimming;
+    const isSwimming =
+      !inAnyVehicle &&
+      !this.playerController.sitting &&
+      (Math.hypot(P.x - LAKE_CENTER.x, P.z - LAKE_CENTER.z) < 51 ||
+        (P.z > -100 && !isOnBridge(P.z) && Math.abs(P.x - riverCenterX(P.z)) < riverHalfWidth(P.z) - 3));
+    this.playerController.swimming = isSwimming;
+    if (isSwimming && !wasSwimming) {
+      this.toast('Swimming (slower)');
+    }
+
+    // Player movement
+    updatePlayerMovement({
+      player: P,
+      keys: this.keys,
+      joy: this.joy,
+      yaw: this.cameraSystem.yaw,
+      dt,
+      isVehicleControlled: inAnyVehicle,
+      sitting: this.playerController.sitting,
+      swimming: isSwimming,
+      collisionSystem: this.collisionSystem,
+    });
+
+    // Vehicles
+    if (driving) {
+      this.vehicleManager.carController.stepDriving(driving, dt, {
+        keys: this.keys,
+        joy: this.joy,
+        player: P,
+        cameraSystem: this.cameraSystem,
+        audioSystem: this.audio,
+        collisionSystem: this.collisionSystem,
+      });
+    }
+    if (flying) {
+      this.vehicleManager.aircraftController.step(flying, dt, {
+        keys: this.keys,
+        player: P,
+        cameraSystem: this.cameraSystem,
+        audioSystem: this.audio,
+        toast: (m) => this.toast(m),
+      });
+    }
+    if (sailing) {
+      this.vehicleManager.boatController.stepSailing(sailing, dt, {
+        keys: this.keys,
+        player: P,
+        cameraSystem: this.cameraSystem,
+        audioSystem: this.audio,
+        toast: (m) => this.toast(m),
+      });
+    }
+
+    // Colliders & water barrier
+    if (driving) {
+      if (this.collisionSystem.resolveVehicle(driving)) {
+        driving.userData.v *= 0.45;
+      }
+      P.x = driving.position.x;
+      P.z = driving.position.z;
+      this.vehicleManager.carController.checkWaterBarrier(
+        driving,
+        () => this.vehicleManager.exitCar(P, this.audio, this.collisionSystem),
+        P,
+        (m) => this.toast(m)
+      );
+    } else if (!flying && !sailing) {
+      this.collisionSystem.resolveEntity(P, 0.58, false);
+    }
+    this.vehicleManager.carController.stepSinking(dt);
+    this.vehicleManager.boatController.stepWake(dt);
+    this.vehicleManager.boatController.stepIdleBobbing(sailing);
+
+    clampPlayerToWorld(P);
+
+    // NPCs, wildlife, signals, trains, traffic
+    this.nearNpc = this.npcManager.update(dt, P.x, P.z);
+    this.wildlifeManager.update(dt, P.x, P.z);
+    this.trafficSignals.update(dt);
+    this.railwaySystem.update(dt, {
+      player: P,
+      drivingCar: driving,
+      exitCar: () => this.vehicleManager.exitCar(P, this.audio, this.collisionSystem),
+      toast: (m) => this.toast(m),
+    });
+    this.trafficManager.update(dt, {
+      player: P,
+      drivingCar: driving,
+      ewLight: this.trafficSignals.getEWState(),
+      barClosed: this.railwaySystem.barClosed,
+      toast: (m) => this.toast(m),
+    });
+
+    // Headlights on all cars
+    const allCars = [
+      ...this.vehicleManager.cars,
+      ...this.trafficManager.ai.map((a) => a.c),
+      ...this.trafficManager.ai2.map((a) => a.c),
+      ...this.trafficManager.buses.map((b) => b.c),
+      ...(this.trafficManager.flyoverCars || []).map((f) => f.c),
+    ];
+    this.vehicleManager.carController.updateHeadlights(driving, allCars, P.t);
+
+    // Proximity checks for interactions
+    this.nearCar = driving
+      ? null
+      : this.vehicleManager.cars.find(
+          (c) => Math.hypot(c.position.x - P.x, c.position.z - P.z) < 4.5 && Math.abs((c.position.y || 0) - P.y) < 2.4
+        ) || this.trafficManager.findNearTrafficCar(P.x, P.z, P.y);
+    this.nearPlane = !driving && !flying ? this.vehicleManager.aircraftController.findNearest(P.x, P.z) : null;
+    this.nearBoat = !driving && !flying && !sailing ? this.vehicleManager.boatController.findNearest(P.x, P.z) : null;
+    this.nearSpot = !inAnyVehicle ? this.interactionSystem.findNearSpot(P.x, P.z) : null;
+    this.nearDoor = !inAnyVehicle ? this.interactionSystem.findNearDoor(P.x, P.z) : null;
+
+    // Room detection
+    const nextRoom = this.worldManager.getActiveRoom(P, inAnyVehicle);
+    if (nextRoom !== this.activeRoom) {
+      this.activeRoom = nextRoom;
+      if (nextRoom && nextRoom.name) {
+        this.toast('Entered ' + nextRoom.name);
+      }
+    }
+
+    // Pickups, Landmarks, Missions, Waypoint
+    const { changed, nearLandmark } = this.missionManager.checkPickupsAndLandmarks(
+      P,
+      this.worldManager.orbs,
+      (m) => this.toast(m)
+    );
+    this.nearLandmark = nearLandmark;
+    const missionChanged = this.missionManager.checkProgress(P, (m) => this.toast(m));
+    if (changed || missionChanged) {
+      this.emitSnapshot(true);
+    }
+
+    const wpStatus = this.navigationSystem.checkArrival(P.x, P.z);
+    if (wpStatus?.arrived) {
+      this.toast('You have arrived at your waypoint');
+      this.emitSnapshot(true);
+    }
+
+    // POI discovery + phone story trigger (throttled ~500ms)
+    const now = performance.now();
+    if (now - this.lastPoiScan > 500) {
+      this.lastPoiScan = now;
+      MAP_POIS.forEach((poi) => {
+        if (!P.flags['d_' + poi.name] && Math.hypot(P.x - poi.x, P.z - poi.z) < 45) {
+          P.flags['d_' + poi.name] = 1;
+          this.toast('Discovered: ' + poi.name);
+        }
+      });
+
+      if (!this.dialogue && !this.ringing && now - this.lastEventTime > 75000) {
+        const ev = this.missionManager.findNextStoryEvent(P);
+        if (ev) this.triggerIncomingCall(ev);
+      }
+    }
+
+    // Tutorial progression
+    this.stepTutorial(dt);
+  }
+
+  stepTutorial(dt) {
+    if (this.tutorialStep < 0) return;
+    const ti = this.tutorialStep;
+    const tt = this.tutMetrics;
+    if (
+      ti === 0 &&
+      (this.keys.KeyW || this.keys.KeyA || this.keys.KeyS || this.keys.KeyD || Math.abs(this.joy.x) + Math.abs(this.joy.y) > 0.3)
+    ) {
+      tt.mv += dt;
+    }
+    if (ti === 1) {
+      tt.cam += Math.abs(this.cameraSystem.yaw - tt.ly);
+      tt.ly = this.cameraSystem.yaw;
+    }
+    if (ti === 2) {
+      if (this.keys.ShiftLeft || this.keys.ShiftRight) tt.sp = 1;
+      if (this.keys.Space) tt.jp = 1;
+    }
+    if (ti === 4 && this.vehicleManager?.drivingCar) {
+      tt.drv = 1;
+    }
+
+    const checks = [
+      () => tt.mv > 1.2,
+      () => tt.cam > 1.5,
+      () => tt.sp && tt.jp,
+      () => !!this.player.flags.kabir,
+      () => !!tt.drv,
+      () => this.player.marks.length > 0,
+      () => false,
+    ];
+
+    if (checks[ti] && checks[ti]()) {
+      this.startTutorial(ti + 1);
+    }
+  }
+
+  // ============================================
+  // SNAPSHOT FOR REACT UI
+  // ============================================
+  getSnapshot() {
+    const P = this.player;
+    const wp = this.navigationSystem?.waypoint || null;
+    const wpDist = wp ? Math.round(Math.hypot(P.x - wp.x, P.z - wp.z)) : null;
+
+    return {
+      started: this.started,
+      paused: this.paused,
+      cinematic: this.cinematic,
+      showIntroCard: this.showIntroCard,
+      activeModal: this.activeModal,
+      phoneOpen: this.phoneOpen,
+      dialogue: this.dialogue,
+      ringing: this.ringing,
+      tutorialStep: this.tutorialStep,
+      hasSave: this.hasAnySave(),
+      settings: this.settings,
+      effectiveProfileKey: this.effectiveProfile.presetKey,
+      performance: this.performanceSystem.getMetrics(),
+      keyBindings: this.keyBindings,
+      muted: this.audio.muted,
+      player: {
+        x: P.x,
+        y: P.y,
+        z: P.z,
+        face: P.face,
+        hp: Math.round(P.hp),
+        st: Math.round(P.st),
+        money: P.money,
+        bank: P.bank || 0,
+        bankLog: P.bankLog || [],
+        rep: P.rep,
+        wanted: P.wanted || 0,
+        t: P.t,
+        rain: P.rain,
+        orbs: [...P.orbs],
+        marks: [...P.marks],
+        done: [...P.done],
+        flags: { ...P.flags },
+        outfit: { ...P.outfit },
+        owned: [...P.owned],
+        ownedVehicles: [...(P.ownedVehicles || [])],
+        inv: { ...P.inv },
+        msgs: [...P.msgs],
+        calls: [...P.calls],
+      },
+      locationName: getDistrictName(P.x, P.z, this.activeRoom?.name || null),
+      waypoint: wp ? { ...wp, distance: wpDist } : null,
+      openMissions: this.missionManager ? this.missionManager.getOpenMissions(P) : [],
+      completedMissions: this.missionManager ? this.missionManager.getCompletedMissions(P) : [],
+      vehicleTelemetry: this.vehicleManager ? this.vehicleManager.getTelemetry() : null,
+      railwayTelemetry: this.railwaySystem ? this.railwaySystem.getRailwayTelemetry(P.x, P.z) : null,
+      interactionPrompt: getActivePrompt({
+        dlgOn: !!this.dialogue,
+        menuOpen: !!this.activeModal,
+        cinematic: this.cinematic,
+        drivingCar: this.vehicleManager?.drivingCar,
+        flyingPlane: this.vehicleManager?.flyingPlane,
+        sailingBoat: this.vehicleManager?.sailingBoat,
+        sitting: this.playerController?.sitting,
+        nearBoat: this.nearBoat,
+        nearDoor: this.nearDoor,
+        nearSpot: this.nearSpot,
+        nearPlane: this.nearPlane,
+        nearNpc: this.nearNpc,
+        nearCar: this.nearCar,
+        nearLandmark: this.nearLandmark,
+        npcDialogues: DIALOGUE_NPCS,
+      }),
+      mmItems: this.worldManager ? this.worldManager.mmItems : [],
+      orbsPositions: this.worldManager
+        ? this.worldManager.orbs.filter((o) => o.visible).map((o) => ({ id: o.userData.id, x: o.position.x, z: o.position.z }))
+        : [],
+      gallery: this.saveSystem.getGallery(),
+    };
+  }
+
+  emitSnapshot(immediate = false) {
+    if (immediate) {
+      this.lastHudEmit = performance.now();
+    }
+    gameEvents.emit('stateUpdate', this.getSnapshot());
+  }
+}

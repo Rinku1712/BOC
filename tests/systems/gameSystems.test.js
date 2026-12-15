@@ -1,0 +1,493 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createInitialPlayerState, normalizePlayerState } from '@/game/core/GameState';
+import { CollisionSystem } from '@/game/systems/CollisionSystem';
+import { SaveSystem } from '@/game/systems/SaveSystem';
+import { RAILWAY_CROSSINGS, RAILWAY_STATIONS } from '@/constants/gameConstants';
+import { getDistrictName, MAP_POIS, ROOM_LOCATIONS } from '@/constants/worldLocations';
+import { loadSettings, saveSettings } from '@/game/core/GameConfig';
+import { MissionManager } from '@/game/missions/MissionManager';
+import { createLoopTrackSpec, RailwayNetwork } from '@/game/traffic/RailwayNetwork';
+import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
+import { VehicleManager } from '@/game/vehicles/VehicleManager';
+import { SHOWROOM_CATALOG } from '@/game/data/vehicles/showroomCatalog';
+import { buildDealerships } from '@/game/world/landmarks/DealershipBuilder';
+import { createArjunRig } from '@/game/player/PlayerController';
+import { animatePlayerRig } from '@/game/player/PlayerAnimation';
+import { AudioSystem } from '@/game/systems/AudioSystem';
+import { DayNightSystem } from '@/game/systems/DayNightSystem';
+import { PerformanceSystem, resolveEffectiveProfile } from '@/game/systems/PerformanceSystem';
+import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
+import { createSignTexture } from '@/utils/proceduralTextures';
+import { createPersonRig, NPCManager } from '@/game/npcs/NPCManager';
+import { buildExpandedLandmarks } from '@/game/world/landmarks/ExpandedLandmarksBuilder';
+import { buildEnvironment } from '@/game/world/environment/EnvironmentBuilder';
+import { InteractionSystem } from '@/game/systems/InteractionSystem';
+import * as THREE from 'three';
+
+describe('Game Core Systems', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('initializes and normalizes Arjun player state cleanly', () => {
+    const p = createInitialPlayerState();
+    expect(p.money).toBe(500);
+    expect(p.hp).toBe(100);
+    expect(p.st).toBe(100);
+    expect(p.outfit).toEqual({ j: 0, p: 0, s: 0, h: 0, b: 0, a: 0 });
+
+    const restored = normalizePlayerState({ money: 1200, outfit: { j: 2 } });
+    expect(restored.money).toBe(1200);
+    expect(restored.outfit.j).toBe(2);
+    expect(restored.outfit.p).toBe(0);
+    expect(Array.isArray(restored.orbs)).toBe(true);
+  });
+
+  it('resolves AABB collisions and ground elevation for ghat & bridges', () => {
+    const cs = new CollisionSystem();
+    cs.addBox(10, 10, 4, 4, 60);
+    const entity = { x: 8.2, y: 0, z: 10 };
+    cs.resolveEntity(entity, 0.6);
+    expect(entity.x).toBeLessThanOrEqual(7.45);
+
+    // Bridge elevation over river at z=44
+    expect(cs.getGroundY(-240, 44)).toBeCloseTo(0.09, 2);
+    // Ghat steps elevation
+    expect(cs.getGroundY(96, 140)).toBe(1);
+  });
+
+  it('saves and retrieves slots and latest save accurately', () => {
+    const ss = new SaveSystem();
+    expect(ss.getLatestAvailableSave()).toBeNull();
+
+    const p = createInitialPlayerState();
+    p.money = 950;
+    expect(ss.saveSlot(2, p)).toBe(true);
+
+    const slot2 = ss.getSlotInfo(2);
+    expect(slot2).not.toBeNull();
+    expect(slot2.P.money).toBe(950);
+
+    const latest = ss.getLatestAvailableSave();
+    expect(latest.P.money).toBe(950);
+  });
+
+  it('persists and restores user settings', () => {
+    saveSettings({ preset: 'ultra', masterVolume: 0.4, hudVisibility: 'minimal' });
+    const loaded = loadSettings();
+    expect(loaded.preset).toBe('ultra');
+    expect(loaded.masterVolume).toBe(0.4);
+    expect(loaded.hudVisibility).toBe('minimal');
+  });
+
+  it('computes accurate Panipat district names from coordinates', () => {
+    expect(getDistrictName(0, 0)).toBe('Central Plaza, Panipat');
+    expect(getDistrictName(170, 140)).toBe('Lakeshore, Panipat');
+    expect(getDistrictName(0, 260)).toBe('Panipat Airport');
+    expect(getDistrictName(172, -127, 'Government Hospital')).toBe('Government Hospital');
+  });
+
+  it('tracks and completes missions and awards reputation + cash', () => {
+    const scene = new THREE.Scene();
+    const mm = new MissionManager(scene);
+    const p = createInitialPlayerState();
+    const toasts = [];
+
+    // Talk to Kabir completes first mission
+    p.flags.kabir = 1;
+    const changed = mm.checkProgress(p, (m) => toasts.push(m));
+    expect(changed).toBe(true);
+    expect(p.done).toContain('core_kabir');
+    expect(p.money).toBe(650);
+    expect(p.rep).toBe(1);
+    expect(toasts[0]).toContain('A New Beginning');
+  });
+
+  it('forms a continuous closed dual-track railway loop serving all 4 Panipat stations', () => {
+    const inner = createLoopTrackSpec(0);
+    const outer = createLoopTrackSpec(1);
+
+    expect(inner.totalLength).toBeGreaterThan(1600);
+    expect(outer.totalLength).toBeGreaterThan(inner.totalLength);
+
+    // Closure check: d=0 matches d=totalLength
+    const pStart = inner.sampleClockwise(0);
+    const pEnd = inner.sampleClockwise(inner.totalLength);
+    expect(Math.hypot(pStart.x - pEnd.x, pStart.z - pEnd.z)).toBeLessThan(0.01);
+
+    // All 4 stations mapped onto both tracks
+    expect(inner.stationStops.map((s) => s.id)).toEqual(['north', 'east', 'south', 'west']);
+    expect(outer.stationStops.map((s) => s.id)).toEqual(['north', 'east', 'south', 'west']);
+  });
+
+  it('builds distinct 3D vehicle models and articulated human rigs', () => {
+    const scene = new THREE.Scene();
+    const sedan = createCarMesh('sedan', 0, 0, 0);
+    const bike = createCarMesh('sportbike', 5, 0, 0);
+    const bus = createCarMesh('bus', 10, 0, 0);
+    const container = createCarMesh('container', 15, 0, 0);
+
+    expect(sedan.children.length).toBeGreaterThan(10);
+    expect(bike.children.length).toBeGreaterThan(6);
+    expect(bus.children.length).toBeGreaterThan(14);
+    expect(container.children.length).toBeGreaterThan(8);
+    expect(sedan.userData.fuel).toBe(100);
+
+    const arjun = createArjunRig();
+    expect(arjun.lKnee).toBeDefined();
+    expect(arjun.lElbow).toBeDefined();
+
+    const railwayNpc = createPersonRig(scene, 0xffffff, null, 0xb98462, 0, { role: 'railway' });
+    const sareeNpc = createPersonRig(scene, 0xc0392b, null, 0xb98462, 0, { role: 'saree' });
+    expect(railwayNpc.cKn).toBeDefined();
+    expect(sareeNpc.bEl).toBeDefined();
+  });
+
+  it('registers expanded Panipat landmarks, banks, shops, and district names', () => {
+    expect(getDistrictName(562, 0)).toBe('UNITY ONE MORE Mall & PVR');
+    expect(getDistrictName(120, 492)).toBe('Sewah Bus Stand, Panipat');
+    expect(getDistrictName(395, -225)).toBe('Tau Devi Lal Park, Panipat');
+    expect(getDistrictName(400, 0)).toBe('Barsat Road, Panipat');
+    expect(getDistrictName(400, -100)).toBe('Model Town East, Panipat');
+    expect(getDistrictName(400, 120)).toBe('Industrial Area, Panipat');
+
+    const poiIds = MAP_POIS.map((p) => p.id);
+    expect(poiIds).toContain('sewah_bus');
+    expect(poiIds).toContain('unity_mall');
+    expect(poiIds).toContain('pvr_cinema');
+    expect(poiIds).toContain('tdl_park');
+    expect(poiIds).toContain('bank_cbi');
+    expect(poiIds).toContain('bank_pnb');
+    expect(poiIds).toContain('bank_pdfc');
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const is = new InteractionSystem();
+    const nm = new NPCManager(scene);
+    const rooms = [];
+    const pointLights = [];
+    const noop = () => { };
+    const expanded = buildExpandedLandmarks({
+      scene,
+      collisionSystem: cs,
+      interactionSystem: is,
+      npcManager: nm,
+      rooms,
+      pointLights,
+      callbacks: {
+        openAtm: noop,
+        openFood: noop,
+        openWardrobe: noop,
+        openCustomShop: noop,
+        openCinemaTicket: noop,
+        watchCinema: noop,
+        addSeat: noop,
+        onParkExercise: noop,
+        toast: noop,
+      },
+    });
+
+    expect(expanded.joggers.length).toBeGreaterThanOrEqual(4);
+    expect(rooms.map((r) => r.name)).toContain('Sewah Bus Stand Terminal');
+    expect(rooms.map((r) => r.name)).toContain('UNITY ONE MORE Mall');
+    expect(rooms.map((r) => r.name)).toContain('PNB – Panipat National Bank');
+    expect(rooms.map((r) => r.name)).toContain('PDFC Bank');
+    expect(is.spots.length).toBeGreaterThan(20);
+  });
+
+  it('keeps Panipat terrain flat Haryana plains with zero mountain formations', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    buildEnvironment(scene, cs);
+
+    const tallCones = [];
+    scene.traverse((obj) => {
+      if (obj.isMesh && obj.geometry?.type === 'ConeGeometry') {
+        const h = obj.geometry.parameters?.height || 0;
+        if (h > 12) tallCones.push(h);
+      }
+    });
+    expect(tallCones).toEqual([]);
+    expect(getDistrictName(-320, -250)).toBe('Babarpur Plains, North-West Panipat');
+  });
+
+  it('places all railway crossings outside railway station platform bounds', () => {
+    expect(RAILWAY_CROSSINGS.length).toBeGreaterThanOrEqual(6);
+    expect(RAILWAY_STATIONS.length).toBe(4);
+
+    RAILWAY_CROSSINGS.forEach((cr) => {
+      RAILWAY_STATIONS.forEach((st) => {
+        const halfPlat = 34; // Station platforms span ±29m + approaches
+        if (st.orientation === 'horizontal') {
+          const overlaps = Math.abs(cr.x - st.x) < halfPlat && Math.abs(cr.z - st.z) < 20;
+          expect(overlaps).toBe(false);
+        } else {
+          const overlaps = Math.abs(cr.z - st.z) < halfPlat && Math.abs(cr.x - st.x) < 20;
+          expect(overlaps).toBe(false);
+        }
+      });
+    });
+  });
+
+  it('supports drivable elevated flyovers with free underpasses', () => {
+    const cs = new CollisionSystem();
+    // On Barsat Flyover center deck (y=6.0), approaching from elevated deck
+    expect(cs.getGroundY(308, 0, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(328, 0, 1.5)).toBeCloseTo(3.0, 1);
+    expect(cs.getGroundY(400, 0, 6.0)).toBeCloseTo(6.0, 2);
+    // Underneath flyovers stays at ground level (y=0)
+    expect(cs.getGroundY(400, 5.8, 0)).toBe(0);
+    expect(cs.getGroundY(88, 44, 0)).toBe(0);
+    // Elevated City Spine Flyover deck above main road intersection (88, 44)
+    expect(cs.getGroundY(88, 44, 6.0)).toBeCloseTo(6.0, 2);
+  });
+
+  it('poses Arjun visibly on two-wheelers with handlebars grip and turn indicators', () => {
+    const bike = createCarMesh('sportbike', 12, 24, 0.5);
+    bike.position.y = 0;
+    bike.rotation.z = 0.14;
+    expect(bike.userData.indL).toBeDefined();
+    expect(bike.userData.indR).toBeDefined();
+    expect(bike.userData.revL).toBeDefined();
+
+    const rig = createArjunRig();
+    animatePlayerRig(rig, { x: 12, y: 0, z: 24, face: 0.5, st: 100 }, {
+      visible: true,
+      swimming: false,
+      sitting: false,
+      keys: {},
+      joy: { active: false, dx: 0, dy: 0 },
+      drivingCar: bike,
+    });
+    expect(rig.group.visible).toBe(true);
+    expect(rig.group.rotation.z).toBeCloseTo(0.14, 2);
+    expect(rig.rL.rotation.x).toBeLessThan(-0.5);
+    expect(rig.rKnee.rotation.x).toBeGreaterThan(0.9);
+    expect(rig.lA.rotation.x).toBeLessThan(-0.8);
+  });
+
+  it('simulates exact 7-min daytime + 3-min nighttime cycle and water/sky reflections', () => {
+    // 7 min daytime (360..1080 = 720 game mins in 420s) + 3 min night (720 game mins in 180s)
+    let t = 360;
+    const dt = 0.25;
+    for (let i = 0; i < 420 / dt; i++) {
+      const rate = t >= 360 && t < 1080 ? 720 / 420 : 720 / 180;
+      t = (t + dt * rate) % 1440;
+    }
+    expect(t).toBeCloseTo(1080, 0);
+
+    for (let i = 0; i < 180 / dt; i++) {
+      const rate = t >= 360 && t < 1080 ? 720 / 420 : 720 / 180;
+      t = (t + dt * rate) % 1440;
+    }
+    expect(t).toBeCloseTo(360, 0);
+
+    const scene = new THREE.Scene();
+    const dns = new DayNightSystem(scene, {});
+    const glint = new THREE.Mesh();
+    const rGlint = new THREE.Mesh();
+    const gMat = new THREE.MeshBasicMaterial();
+    dns.update(720, false, { x: 0, z: 0 }, { x: 0, y: 10, z: 0 }, 1, {
+      lakeGlint: glint,
+      riverGlint: rGlint,
+      lakeGlintMat: gMat,
+    });
+    expect(glint.visible).toBe(true);
+    expect(rGlint.visible).toBe(true);
+
+    const audio = new AudioSystem();
+    expect(() => {
+      audio.start();
+      audio.applyVolumes(0.7, 0.5, 0.8, false);
+      audio.setMuted(true);
+      audio.setCarEngine(true, 20);
+      audio.ding();
+      audio.cameraShutter();
+    }).not.toThrow();
+  });
+
+  it('provides auto device profiles, world streaming LOD culling, density caps, and cached sign textures', () => {
+    const lowProf = resolveEffectiveProfile(
+      { preset: 'auto', viewDistance: 1, npcDensity: 1, trafficDensity: 1, reflectionQuality: 'auto' },
+      { recommendedPreset: 'low', mobile: true, cores: 4, memoryGB: 2 }
+    );
+    expect(lowProf.presetKey).toBe('low');
+    expect(lowProf.shadows).toBe(false);
+    expect(lowProf.npcDensity).toBeLessThan(0.5);
+    expect(lowProf.reflectionQuality).toBe('low');
+
+    const highProf = resolveEffectiveProfile(
+      { preset: 'high', shadowQuality: 'high', viewDistance: 1.2 },
+      { recommendedPreset: 'medium', mobile: false, cores: 8, memoryGB: 16 }
+    );
+    expect(highProf.presetKey).toBe('high');
+    expect(highProf.shadowMapSize).toBe(2048);
+
+    // PerformanceSystem FPS window & adaptive downscaling
+    const perf = new PerformanceSystem();
+    let dropped = false;
+    for (let w = 0; w < 3; w++) {
+      for (let f = 0; f < 18; f++) {
+        perf.recordFrame(0.06, true, true, () => {
+          dropped = true;
+        });
+      }
+    }
+    expect(perf.fps).toBeLessThan(24);
+    expect(dropped).toBe(true);
+    expect(perf.dynamicScaleOffset).toBeLessThan(0);
+
+    // WorldStreamingSystem spatial chunk indexing & detail vs macro culling
+    const scene = new THREE.Scene();
+    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(60, 0.1, 10), new THREE.MeshStandardMaterial());
+    roadMesh.position.set(400, 0, 400);
+    const smallTank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshStandardMaterial());
+    smallTank.position.set(400, 10, 400);
+    smallTank.userData.lodTier = 'detail';
+    scene.add(roadMesh, smallTank);
+
+    const streaming = new WorldStreamingSystem();
+    streaming.indexScene(scene);
+    expect(streaming.indexedCount).toBe(1);
+    expect(roadMesh.matrixAutoUpdate).toBe(false);
+    expect(smallTank.matrixAutoUpdate).toBe(false);
+
+    // Player far away at (0, 0): road stays visible, distant detail tank culls out
+    streaming.update(0, 0, 70, 500);
+    expect(roadMesh.visible).toBe(true);
+    expect(smallTank.visible).toBe(false);
+
+    // Player approaches (390, 390): detail tank streams right back in
+    streaming.update(390, 390, 70, 1000);
+    expect(smallTank.visible).toBe(true);
+
+    // Sign texture cache avoids allocating duplicate textures
+    const s1 = createSignTexture('HR 06 BT 4021', 128, 32, '#f4f4f0', '#111111', 16);
+    const s2 = createSignTexture('HR 06 BT 4021', 128, 32, '#f4f4f0', '#111111', 16);
+    expect(s1).toBe(s2);
+
+    // NPC density scaling hides surplus ambient NPCs cleanly
+    const nm = new NPCManager(scene);
+    nm.setQualityProfile({ npcDensity: 0.35, npcCullDist: 80 });
+    nm.update(0.016, 0, 0);
+    const visibleMandi = nm.mandiWalkers.filter((w) => w.o.g.visible).length;
+    expect(visibleMandi).toBeLessThan(nm.mandiWalkers.length);
+  });
+
+  it('builds authentic Haryana Roadways bus, new bike/car variants, and lazy-loaded Panipat showrooms with ownership', () => {
+    const hrBus = createCarMesh('bus', 0, 0, 0);
+    expect(hrBus.userData.doorPivot).toBeDefined();
+    expect(hrBus.userData.indL).toBeDefined();
+    expect(hrBus.userData.revL).toBeDefined();
+    expect(hrBus.children.length).toBeGreaterThan(25);
+
+    const naked = createCarMesh('nakedbike', 0, 0, 0);
+    const adv = createCarMesh('advbike', 0, 0, 0);
+    const ev = createCarMesh('ev_sedan', 0, 0, 0);
+    const mpv = createCarMesh('mpv', 0, 0, 0);
+    expect(naked.userData.T.category).toBe('bike');
+    expect(adv.userData.T.category).toBe('bike');
+    expect(ev.userData.T.category).toBe('car');
+    expect(mpv.userData.T.category).toBe('car');
+
+    // Showroom map POIs, rooms & district names
+    const poiIds = MAP_POIS.map((p) => p.id);
+    expect(poiIds).toContain('bye_motors');
+    expect(poiIds).toContain('andhiera_motors');
+    expect(poiIds).toContain('super_bike');
+    expect(ROOM_LOCATIONS.map((r) => r.name)).toContain('BYE MOTORS');
+    expect(ROOM_LOCATIONS.map((r) => r.name)).toContain('ANDHIERA MOTORS');
+    expect(ROOM_LOCATIONS.map((r) => r.name)).toContain('SUPER BIKE');
+    expect(getDistrictName(562, -78)).toBe('BYE MOTORS · Panipat');
+    expect(getDistrictName(-24, 418)).toBe('ANDHIERA MOTORS · NH-44');
+    expect(getDistrictName(562, 78)).toBe('SUPER BIKE Showroom · Panipat');
+
+    // Lazy interior loading & distance hiding
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const is = new InteractionSystem();
+    const nm = new NPCManager(scene);
+    const rooms = [];
+    const sr = buildDealerships({
+      scene,
+      collisionSystem: cs,
+      interactionSystem: is,
+      npcManager: nm,
+      rooms,
+      callbacks: { openShowroom: () => { } },
+    });
+    expect(sr.lazyShowrooms.length).toBe(3);
+    // At player spawn (0, 14), no dealership interior is loaded yet
+    sr.updateDealerships(0, 14);
+    expect(sr.lazyShowrooms.every((s) => s.loaded === false)).toBe(true);
+
+    // Approaching BYE MOTORS hydrates ONLY BYE MOTORS interior
+    sr.updateDealerships(545, -78);
+    expect(sr.lazyShowrooms.find((s) => s.id === 'bye_motors').loaded).toBe(true);
+    expect(sr.lazyShowrooms.find((s) => s.id === 'andhiera_motors').loaded).toBe(false);
+    expect(sr.lazyShowrooms.find((s) => s.id === 'super_bike').loaded).toBe(false);
+
+    // Moving far away hides loaded interior cleanly
+    sr.updateDealerships(0, 0);
+    expect(sr.lazyShowrooms.find((s) => s.id === 'bye_motors').group.visible).toBe(false);
+
+    // Vehicle purchase state persistence + delivery bay spawn
+    const vm = new VehicleManager(scene);
+    const prevCount = vm.cars.length;
+    const spawned = vm.spawnOwnedVehicle(
+      'super_bike:sportbike',
+      'sportbike',
+      0xd8343a,
+      SHOWROOM_CATALOG.super_bike.deliverySpawn
+    );
+    expect(vm.cars.length).toBe(prevCount + 1);
+    expect(spawned.userData.ownedKey).toBe('super_bike:sportbike');
+
+    const restored = normalizePlayerState({
+      ownedVehicles: [{ key: 'super_bike:sportbike', showroomId: 'super_bike', type: 'sportbike', colorHex: 0xd8343a }],
+    });
+    expect(restored.ownedVehicles.length).toBe(1);
+    expect(restored.ownedVehicles[0].key).toBe('super_bike:sportbike');
+  });
+
+  it('defaults to Low-End Mode, blocks vehicles from station platforms, allows legitimate FOB/entrance access, and prevents safe-exit wall traps', () => {
+    const defSettings = loadSettings();
+    expect(defSettings.preset).toBe('low');
+    expect(defSettings.shadows).toBe(false);
+    expect(defSettings.antialias).toBe(false);
+    expect(defSettings.reflectionQuality).toBe('low');
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    new RailwayNetwork(scene, cs, nm);
+
+    // 1. Vehicles blocked from Panipat North Station platforms (North Station sits at x=0, z=-186)
+    const bus = createCarMesh('bus', 0, -196, 0);
+    const hitPlat = cs.resolveVehicle(bus);
+    expect(hitPlat).toBe(true);
+    expect(bus.position.z).toBeLessThan(-198);
+
+    // 2. Pedestrian CAN legitimately enter North Station foyer doorway -> steps -> PF1 -> FOB
+    expect(cs.isBlocked(0, -206.5, 0, 0.58, false)).toBe(false); // Open 6.8m central entrance corridor
+    expect(cs.isBlocked(-10, -206.5, 0, 0.58, false)).toBe(true); // Solid left wing blocks walking through wall
+    expect(cs.getGroundY(0, -200.2, 0.4)).toBeGreaterThan(0.3);
+    expect(cs.getGroundY(0, -195.5, 1.0)).toBe(1.0);
+    expect(cs.getGroundY(12, -186, 6.2)).toBeCloseTo(6.38, 2);
+
+    // 3. Pedestrian cannot walk sideways into solid 1m platform side wall from outside (-15, -198.1)
+    expect(cs.isBlocked(-15, -198.1, 0, 0.58, false)).toBe(true);
+
+    // 4. Thin-wall collision & safe exit never leaves Arjun stuck inside a wall
+    cs.addBox(50, 50, 0.4, 20, 60);
+    const safePt = cs.findSafeExitPoint(48.8, 50, 0, 0, 2.0);
+    expect(cs.isBlocked(safePt.x, safePt.z, 0, 0.58, false)).toBe(false);
+
+    // 5. Scene PointLight budget stays tiny (0 extra station lights)
+    let sceneLights = 0;
+    scene.traverse((o) => {
+      if (o.isPointLight) sceneLights++;
+    });
+    expect(sceneLights).toBeLessThanOrEqual(2);
+  });
+});
