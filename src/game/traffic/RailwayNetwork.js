@@ -192,7 +192,7 @@ export class RailwayNetwork {
       // Offset halfway between inner & outer track (4m from outer track center toward center loop)
       const nx = Math.cos(p.heading);
       const nz = -Math.sin(p.heading);
-      this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 60, { vehicleOnly: true });
+      this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 3.5, { vehicleOnly: true });
     }
   }
 

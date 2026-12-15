@@ -88,97 +88,98 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.closePath();
   ctx.fill();
 
-  // Roads: City grid + Spine + Airport + Stations + Barsat Rd + East/North/Sewah Expansion
+  // Roads: City grid + Spine + Airport + Stations + Barsat Rd + East/North/Sewah Expansion (all endpoints connected)
   ctx.strokeStyle = '#363d4b';
   ctx.lineWidth = Math.max(2, 10 * scale);
   ctx.beginPath();
   for (const i of GRID_RANGE) {
     const p = i * GRID_STEP;
-    ctx.moveTo(X(p), Z(-165));
-    ctx.lineTo(X(p), Z(165));
-    ctx.moveTo(X(-165), Z(p));
-    ctx.lineTo(X(165), Z(p));
+    ctx.moveTo(X(p), Z(-137));
+    ctx.lineTo(X(p), Z(137));
+    ctx.moveTo(X(-137), Z(p));
+    ctx.lineTo(X(137), Z(p));
   }
   // Spine & civic links
-  ctx.moveTo(X(190), Z(-160));
-  ctx.lineTo(X(190), Z(70));
-  [-88, -44, 0].forEach((z) => {
-    ctx.moveTo(X(165), Z(z));
+  ctx.moveTo(X(190), Z(-168));
+  ctx.lineTo(X(190), Z(132));
+  [-88, -44, 0, 132].forEach((z) => {
+    ctx.moveTo(X(132), Z(z));
     ctx.lineTo(X(244), Z(z));
   });
   // Airport road & terminal east connector
-  ctx.moveTo(X(0), Z(165));
-  ctx.lineTo(X(0), Z(245));
+  ctx.moveTo(X(0), Z(132));
+  ctx.lineTo(X(0), Z(250));
   ctx.moveTo(X(0), Z(250));
   ctx.lineTo(X(205), Z(250));
   // River bridge roads
-  ctx.moveTo(X(-300), Z(44));
-  ctx.lineTo(X(-165), Z(44));
-  ctx.moveTo(X(-300), Z(132));
-  ctx.lineTo(X(-165), Z(132));
+  ctx.moveTo(X(-310), Z(44));
+  ctx.lineTo(X(-132), Z(44));
+  ctx.moveTo(X(-330), Z(132));
+  ctx.lineTo(X(-132), Z(132));
   // Station access & Perimeter ring roads (no road cuts through station platforms)
-  ctx.moveTo(X(-125), Z(-168));
-  ctx.lineTo(X(48), Z(-168)); // North city connector
-  ctx.moveTo(X(44), Z(-165));
-  ctx.lineTo(X(44), Z(-275)); // North-East crossing (x=44, z=-186) clear of North Station
+  ctx.moveTo(X(-132), Z(-168));
+  ctx.lineTo(X(244), Z(-168)); // North city connector
+  ctx.moveTo(X(44), Z(-132));
+  ctx.lineTo(X(44), Z(-275)); // North-East Avenue & ROB (x=44, z=-186) clear of North Station
   ctx.moveTo(X(0), Z(-238));
   ctx.lineTo(X(48), Z(-238));
-  ctx.moveTo(X(0), Z(-220));
+  ctx.moveTo(X(0), Z(-217));
   ctx.lineTo(X(0), Z(-275)); // North Station forecourt -> Sector 11-12
-  ctx.moveTo(X(234), Z(0));
-  ctx.lineTo(X(535), Z(0)); // Barsat Rd (x=260, z=0 crossing clear of East Station at z=-66)
-  ctx.moveTo(X(295), Z(4));
-  ctx.lineTo(X(295), Z(-94));
+  ctx.moveTo(X(244), Z(0));
+  ctx.lineTo(X(535), Z(0)); // Barsat Rd (x=260 crossing -> UNITY ONE MORE & PVR)
+  ctx.moveTo(X(295), Z(-165));
+  ctx.lineTo(X(295), Z(175));
   ctx.moveTo(X(295), Z(-66));
   ctx.lineTo(X(280), Z(-66)); // East Station forecourt
-  ctx.moveTo(X(-165), Z(0));
+  ctx.moveTo(X(-132), Z(0));
   ctx.lineTo(X(-188), Z(0)); // West crossing at z=0 clear of West Station at z=-70
-  ctx.moveTo(X(-188), Z(4));
-  ctx.lineTo(X(-188), Z(-86));
+  ctx.moveTo(X(-188), Z(44));
+  ctx.lineTo(X(-188), Z(-75));
   ctx.moveTo(X(-188), Z(-70));
   ctx.lineTo(X(-173), Z(-70)); // West Station forecourt
   // East/West/South Airport Bypass & Sewah Highway
-  ctx.moveTo(X(244), Z(0));
+  ctx.moveTo(X(244), Z(-168));
   ctx.lineTo(X(244), Z(240));
   ctx.lineTo(X(205), Z(240));
   ctx.lineTo(X(205), Z(460));
   ctx.moveTo(X(-195), Z(132));
   ctx.lineTo(X(-195), Z(350));
-  ctx.lineTo(X(210), Z(350));
+  ctx.lineTo(X(205), Z(350));
   // Expanded Panipat East Arterials & Sewah NH-44
   ctx.moveTo(X(360), Z(-275));
-  ctx.lineTo(X(360), Z(465));
+  ctx.lineTo(X(360), Z(460));
   ctx.moveTo(X(440), Z(-275));
-  ctx.lineTo(X(440), Z(185));
-  ctx.moveTo(X(515), Z(-112));
-  ctx.lineTo(X(515), Z(112));
+  ctx.lineTo(X(440), Z(175));
+  ctx.moveTo(X(515), Z(-165));
+  ctx.lineTo(X(515), Z(175));
   ctx.moveTo(X(515), Z(-78));
-  ctx.lineTo(X(545), Z(-78));
+  ctx.lineTo(X(546), Z(-78));
   ctx.moveTo(X(515), Z(78));
-  ctx.lineTo(X(545), Z(78));
+  ctx.lineTo(X(546), Z(78));
   ctx.moveTo(X(295), Z(-90));
-  ctx.lineTo(X(525), Z(-90));
+  ctx.lineTo(X(515), Z(-90));
   ctx.moveTo(X(295), Z(-165));
-  ctx.lineTo(X(525), Z(-165));
-  ctx.moveTo(X(-5), Z(-275));
-  ctx.lineTo(X(455), Z(-275));
+  ctx.lineTo(X(515), Z(-165));
+  ctx.moveTo(X(0), Z(-275));
+  ctx.lineTo(X(440), Z(-275));
   ctx.moveTo(X(295), Z(90));
-  ctx.lineTo(X(525), Z(90));
+  ctx.lineTo(X(515), Z(90));
   ctx.moveTo(X(295), Z(175));
-  ctx.lineTo(X(525), Z(175));
-  ctx.moveTo(X(0), Z(345));
-  ctx.lineTo(X(0), Z(465));
-  ctx.moveTo(X(-90), Z(460));
-  ctx.lineTo(X(390), Z(460));
-  // North & West Haryana Plains Rural Highways
-  ctx.moveTo(X(-120), Z(-165));
-  ctx.lineTo(X(-120), Z(-440));
+  ctx.lineTo(X(515), Z(175));
+  ctx.moveTo(X(0), Z(350));
+  ctx.lineTo(X(0), Z(460));
+  ctx.moveTo(X(-53), Z(460));
+  ctx.lineTo(X(360), Z(460));
+  // North & West Haryana Plains Rural Closed Loop
+  ctx.moveTo(X(-120), Z(-132));
+  ctx.lineTo(X(-120), Z(-275));
   ctx.moveTo(X(-425), Z(-275));
-  ctx.lineTo(X(-5), Z(-275));
-  ctx.moveTo(X(-445), Z(44));
-  ctx.lineTo(X(-295), Z(44));
-  ctx.moveTo(X(-330), Z(40));
-  ctx.lineTo(X(-330), Z(260));
+  ctx.lineTo(X(0), Z(-275));
+  ctx.moveTo(X(-425), Z(-275));
+  ctx.lineTo(X(-425), Z(44));
+  ctx.lineTo(X(-300), Z(44));
+  ctx.moveTo(X(-330), Z(44));
+  ctx.lineTo(X(-330), Z(132));
   ctx.stroke();
 
   // Sewah Bus Stand apron & Unity One More footprint
@@ -212,12 +213,12 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.stroke();
   ctx.restore();
 
-  // Elevated Flyovers (Barsat Rd Flyover & Sector 13-14 City Flyover)
+  // Elevated Flyovers (North-East Railway Overbridge & Sector 13-14 City Flyover)
   ctx.strokeStyle = '#64748b';
   ctx.lineWidth = Math.max(2, 7.5 * scale);
   ctx.beginPath();
-  ctx.moveTo(X(308), Z(0));
-  ctx.lineTo(X(492), Z(0));
+  ctx.moveTo(X(44), Z(-136));
+  ctx.lineTo(X(44), Z(-236));
   ctx.moveTo(X(88), Z(-38));
   ctx.lineTo(X(88), Z(126));
   ctx.stroke();

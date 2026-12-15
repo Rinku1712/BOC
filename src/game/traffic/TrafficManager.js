@@ -65,10 +65,10 @@ export class TrafficManager {
       });
     });
 
-    // Barsat Road (z = 0, x = 305..510; service lanes outside z = ±4.2 flyover piers) & Sewah Highway (z = 460)
+    // Barsat Road (z = 0, x = 295..520, now clean & flat with no PVR flyover) & Sewah Highway (z = 460)
     [
-      { z: 0, minX: 305, maxX: 510, count: 4, laneOffset: 5.8 },
-      { z: 460, minX: -70, maxX: 355, count: 4, laneOffset: 3.2 },
+      { z: 0, minX: 295, maxX: 520, count: 4, laneOffset: 3.6 },
+      { z: 460, minX: -48, maxX: 355, count: 4, laneOffset: 3.2 },
     ].forEach((lane, li) => {
       [1, -1].forEach((dir) => {
         for (let k = 0; k < lane.count; k++) {
@@ -263,13 +263,16 @@ export class TrafficManager {
   }
 
   update(dt, { player, drivingCar, ewLight, barClosed, toast }) {
-    const cullSq = this.vehicleCullDist * this.vehicleCullDist;
+    const cullSq = Math.max(210, this.vehicleCullDist) ** 2;
 
-    // AI 1 on z = 44
+    // AI 1 on z = 44 (never despawn/hide right in front of the player)
     this.ai.forEach((a, i) => {
       if ((i % 10) / 10 >= this.trafficDensity) {
-        a.c.visible = false;
-        return;
+        const dSqCur = (a.c.position.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
+        if (!a.c.visible || dSqCur > 145 * 145) {
+          a.c.visible = false;
+          return;
+        }
       }
       let tgt = 9;
       const xb = a.dir > 0 ? -166 : -143;
@@ -289,19 +292,22 @@ export class TrafficManager {
 
       a.v += (tgt - a.v) * Math.min(1, dt * 2.5);
       a.x += a.dir * a.v * dt;
-      if (a.x > 170) a.x = -170;
-      if (a.x < -170) a.x = 170;
+      if (a.x > 240) a.x = -230;
+      if (a.x < -230) a.x = 240;
       a.c.position.x = a.x;
       a.c.visible = (a.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2 <= cullSq;
     });
 
-    // AI 2 on secondary roads
+    // AI 2 on secondary roads (never blink cars out inside 145m player view)
     const rush = (player.t > 480 && player.t < 600) || (player.t > 1020 && player.t < 1140);
     const dens = (rush ? 1 : player.t < 330 || player.t > 1260 ? 0.35 : 0.7) * this.trafficDensity;
     this.ai2.forEach((a, i) => {
+      const dSqCur = (a.x - player.x) ** 2 + (a.z - player.z) ** 2;
       if ((i % 10) / 10 >= dens) {
-        a.c.visible = false;
-        return;
+        if (!a.c.visible || dSqCur > 145 * 145) {
+          a.c.visible = false;
+          return;
+        }
       }
       let tg = a.sp * (rush ? 0.6 : 1);
       [-88, 88].forEach((xi) => {

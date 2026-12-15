@@ -229,17 +229,76 @@ describe('Game Core Systems', () => {
     });
   });
 
-  it('supports drivable elevated flyovers with free underpasses', () => {
+  it('supports drivable elevated railway & city flyovers with clear Barsat PVR road and free underpasses', () => {
+    const scene = new THREE.Scene();
     const cs = new CollisionSystem();
-    // On Barsat Flyover center deck (y=6.0), approaching from elevated deck
-    expect(cs.getGroundY(308, 0, 0)).toBeCloseTo(0, 2);
-    expect(cs.getGroundY(328, 0, 1.5)).toBeCloseTo(3.0, 1);
-    expect(cs.getGroundY(400, 0, 6.0)).toBeCloseTo(6.0, 2);
+    const nm = new NPCManager(scene);
+    new RailwayNetwork(scene, cs, nm);
+
+    // Barsat Road / UNITY ONE MORE & PVR entrance (x=308..535, z=0) is now completely unobstructed & flat
+    expect(cs.getGroundY(328, 0, 0)).toBe(0);
+    expect(cs.getGroundY(400, 0, 0)).toBe(0);
+
+    // North-East Railway Overbridge (x=44, z=-136..-236) rises smoothly 6.4m over North Rail Crossing (z=-186)
+    expect(cs.getGroundY(44, -136, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(44, -149, 2.0)).toBeCloseTo(3.2, 1);
+    expect(cs.getGroundY(44, -186, 6.4)).toBeCloseTo(6.4, 2);
+    // Vehicle on deck at y=6.4m drives cleanly over track guards & railway without mid-span collision
+    const busOnRob = createCarMesh('bus', 44, -172, 0);
+    busOnRob.position.y = 6.4;
+    expect(cs.resolveVehicle(busOnRob)).toBe(false);
     // Underneath flyovers stays at ground level (y=0)
-    expect(cs.getGroundY(400, 5.8, 0)).toBe(0);
+    expect(cs.getGroundY(44, -168, 0)).toBe(0);
     expect(cs.getGroundY(88, 44, 0)).toBe(0);
     // Elevated City Spine Flyover deck above main road intersection (88, 44)
     expect(cs.getGroundY(88, 44, 6.0)).toBeCloseTo(6.0, 2);
+  });
+
+  it('prevents player-owned and driven vehicles from disappearing across culling and reloads', () => {
+    const scene = new THREE.Scene();
+    const vm = new VehicleManager(scene);
+
+    // 1. Owned vehicle remains visible well beyond low-end parked cull distance (350m away)
+    const ownedCar = vm.spawnOwnedVehicle(
+      'bye_motors:swift',
+      'hatchback',
+      0x2563eb,
+      { x: 542, z: -78, heading: 0 }
+    );
+    vm.updateVisibility(0, 0, 0.75); // LOW-END preset multiplier (midCullDist = 108.75m)
+    expect(ownedCar.visible).toBe(true);
+
+    // 2. Any vehicle driven by Arjun is flagged as persistent and keeps its ramp/bridge Y when entered
+    const cityBike = vm.cars.find((c) => c.userData.type === 'sportbike' || c.userData.type === 'bike');
+    expect(cityBike).toBeDefined();
+    cityBike.position.set(44, 6.4, -186);
+    const player = createInitialPlayerState();
+    vm.enterCar(cityBike, player);
+    expect(player.y).toBeCloseTo(6.4, 2);
+    expect(cityBike.userData.wasDriven).toBe(true);
+    vm.exitCar(player, null);
+    vm.updateVisibility(400, 400, 0.75);
+    expect(cityBike.visible).toBe(true);
+
+    // 3. Reloading saved ownedVehicles restores them into the live scene with saved lastPos
+    const freshVm = new VehicleManager(new THREE.Scene());
+    freshVm.restoreOwnedVehicles(
+      [
+        {
+          key: 'super_bike:sportbike',
+          showroomId: 'super_bike',
+          type: 'sportbike',
+          colorHex: 0xd8343a,
+          lastPos: { x: 120, z: -45, heading: 1.2 },
+        },
+      ],
+      SHOWROOM_CATALOG
+    );
+    const restoredBike = freshVm.cars.find((c) => c.userData.ownedKey === 'super_bike:sportbike');
+    expect(restoredBike).toBeDefined();
+    expect(restoredBike.position.x).toBe(120);
+    expect(restoredBike.position.z).toBe(-45);
+    expect(restoredBike.userData.wasDriven).toBe(true);
   });
 
   it('poses Arjun visibly on two-wheelers with handlebars grip and turn indicators', () => {

@@ -387,6 +387,7 @@ export class GameManager {
   applyLoadedSave(saveData) {
     this.resetWorldEntities();
     this.player = normalizePlayerState(saveData.P);
+    this.vehicleManager?.restoreOwnedVehicles(this.player.ownedVehicles, SHOWROOM_CATALOG);
     this.missionManager?.syncWithPlayer(this.player);
     this.playerController?.applyOutfit(this.player.outfit);
   }
@@ -1047,7 +1048,15 @@ export class GameManager {
       return;
     }
     if (this.vehicleManager?.drivingCar) {
+      const dc = this.vehicleManager.drivingCar;
+      const ownedKey = dc.userData?.ownedKey;
       this.vehicleManager.exitCar(this.player, this.audio, this.collisionSystem);
+      if (ownedKey && Array.isArray(this.player.ownedVehicles)) {
+        const entry = this.player.ownedVehicles.find((v) => v.key === ownedKey);
+        if (entry) {
+          entry.lastPos = { x: dc.position.x, z: dc.position.z, heading: dc.userData.h };
+        }
+      }
       this.emitSnapshot(true);
       return;
     }
@@ -1099,7 +1108,15 @@ export class GameManager {
       return;
     }
     if (this.vehicleManager?.drivingCar) {
+      const dc = this.vehicleManager.drivingCar;
+      const ownedKey = dc.userData?.ownedKey;
       this.vehicleManager.exitCar(this.player, this.audio, this.collisionSystem);
+      if (ownedKey && Array.isArray(this.player.ownedVehicles)) {
+        const entry = this.player.ownedVehicles.find((v) => v.key === ownedKey);
+        if (entry) {
+          entry.lastPos = { x: dc.position.x, z: dc.position.z, heading: dc.userData.h };
+        }
+      }
       this.emitSnapshot(true);
       return;
     }

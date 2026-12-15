@@ -93,13 +93,14 @@ export function buildEnvironment(scene, collisionSystem) {
 
   for (const i of GRID_RANGE) {
     const p = i * GRID_STEP;
-    const rx = makeMesh(new THREE.PlaneGeometry(10, 330), roadMat, p, 0.02, 0, false);
+    // Grid runs cleanly between outer boulevards [-132..+132] with zero dead-end stubs into rail/lake
+    const rx = makeMesh(new THREE.PlaneGeometry(10, 274), roadMat, p, 0.02, 0, false);
     rx.rotation.x = -Math.PI / 2;
-    const rz = makeMesh(new THREE.PlaneGeometry(330, 10), roadMat, 0, 0.021, p, false);
+    const rz = makeMesh(new THREE.PlaneGeometry(274, 10), roadMat, 0, 0.021, p, false);
     rz.rotation.x = -Math.PI / 2;
-    const lx = makeMesh(new THREE.PlaneGeometry(0.28, 330), lineMat, p, 0.03, 0, false);
+    const lx = makeMesh(new THREE.PlaneGeometry(0.28, 274), lineMat, p, 0.03, 0, false);
     lx.rotation.x = -Math.PI / 2;
-    const lz = makeMesh(new THREE.PlaneGeometry(330, 0.28), lineMat, 0, 0.031, p, false);
+    const lz = makeMesh(new THREE.PlaneGeometry(274, 0.28), lineMat, 0, 0.031, p, false);
     lz.rotation.x = -Math.PI / 2;
     scene.add(rx, rz, lx, lz);
   }
@@ -123,41 +124,39 @@ export function buildEnvironment(scene, collisionSystem) {
     }
   };
 
-  // Civic District, Airport & River Bridge roads
-  addRoad(10, 230, 190, -45); // Spine road
-  [-88, -44, 0].forEach((z) => addRoad(75, 10, 202.5, z));
-  addRoad(10, 70, 0, 200); // Airport road
-  addRoad(18, 8, 199, -12); // Bus stand link
-  addRoad(135, 10, -232.5, 44); // River bridge road 1
-  addRoad(135, 10, -232.5, 132); // River bridge road 2
+  // 1. CIVIC DISTRICT, AIRPORT & RIVER BRIDGE CONNECTORS (All endpoints joined cleanly)
+  addRoad(10, 310, 190, -18); // Civic Spine road (connects z=-168 North Connector -> z=+132 South Central)
+  [-88, -44, 0].forEach((z) => addRoad(122, 10, 188, z)); // Connects x=132 Central Grid <-> x=190 Spine <-> x=244 East Inner Bypass
+  addRoad(122, 10, 188, 132); // Connects Central Grid South (x=132, z=132) -> Civic Spine & East Inner Bypass (x=244)
+  addRoad(10, 126, 0, 191); // Airport main approach (z=132 Central Plaza South -> z=250 Airport)
+  addRoad(18, 8, 199, -12); // Bus stand forecourt link to Civic Spine
+  addRoad(178, 10, -221, 44); // River bridge road 1 (links x=-132 Central Grid West across x=-154 crossing & bridge to x=-310)
+  addRoad(208, 10, -231, 132); // River bridge road 2 (links x=-132 Central Grid SW across bridge to x=-330 West Agri Rd)
 
-  // STATION ACCESS ROADS (Zero overlap with station platforms or buildings)
-  addRoad(180, 10, -40, -168); // North city connector (x=-130..50)
-  addRoad(10, 110, 44, -220); // North-East crossing (x=44, z=-186) clear of North Station
-  addRoad(52, 10, 22, -238); // Connector from x=44 to North Station forecourt (x=0, z=-222..-275)
-  addRoad(10, 58, 0, -246); // North Station forecourt -> Sector 11-12 boulevard
-  addRoad(66, 10, 267, 0); // Barsat Rd East crossing (x=260, z=0) clear of East Station (z=-66)
-  addRoad(10, 96, 295, -46); // East Station Spine connector (z=0..-90)
-  addRoad(16, 10, 288, -66); // East Station forecourt entry
-  addRoad(34, 10, -172, 0); // West crossing (x=-154, z=0) clear of West Station (z=-70)
-  addRoad(10, 92, -188, -42); // West Station forecourt connector (z=0..-86)
-  addRoad(16, 10, -181, -70); // West Station forecourt entry
+  // 2. STATION ACCESS ROADS & CONNECTED CITY PERIMETER
+  addRoad(386, 10, 56, -168); // North City Connector (x=-132..244, links West/GT Rd/ROB/Civic Spine/East Inner Bypass)
+  addRoad(10, 150, 44, -203); // North-East Avenue under/beside ROB (z=-132..-275 Sector 11-12 North Blvd)
+  addRoad(52, 10, 22, -238); // North Station forecourt <-> x=44 Avenue
+  addRoad(10, 58, 0, -246); // North Station forecourt -> Sector 11-12 North Blvd (z=-275)
+  addRoad(66, 10, 267, 0); // Barsat Rd East crossing (x=244..295 across East Crossing x=260, z=0)
+  addRoad(10, 350, 295, 5); // East Station Spine (continuous z=-165 Park South -> z=-66 East Stn -> z=0 Barsat -> z=+175 Industrial)
+  addRoad(16, 10, 288, -66); // East Station forecourt entry from x=295
+  addRoad(62, 10, -160, 0); // West Station Link (connects x=-132 Central Grid <-> west_c_x (-154,0) <-> x=-188 West Spine)
+  addRoad(10, 124, -188, -13); // West Station Spine (z=-70 West Station forecourt -> z=0 -> z=44 River Bridge Rd!)
+  addRoad(16, 10, -181, -70); // West Station forecourt entry from x=-188
 
-  // South Station & Airport Perimeter Bypass Roads
-  addRoad(10, 244, 244, 122);
-  addRoad(48, 10, 224, 240);
-  addRoad(10, 224, 205, 348); // Extends from z=240 down to Sewah Highway (z=460)!
-  addRoad(10, 226, -195, 241);
-  addRoad(410, 10, 5, 350); // South Ring Road (South Station)
-  addRoad(208, 10, 104, 250);
+  // 3. EAST INNER BYPASS, AIRPORT & SOUTH RING CORRIDOR
+  addRoad(10, 418, 244, 36); // East Inner Bypass (z=-168 North Connector -> z=0 -> z=240 Airport Bypass)
+  addRoad(48, 10, 224, 240); // Connects x=244 East Inner Bypass -> x=205 South Bypass
+  addRoad(10, 224, 205, 348); // South-East Arterial (z=240 -> z=350 South Ring -> z=460 Sewah NH-44)
+  addRoad(10, 226, -195, 241); // West Outer Bypass (z=132 River Bridge Rd 2 -> z=350 South Ring)
+  addRoad(410, 10, 5, 350); // South Ring Road (links x=-195 West Outer -> South Station -> x=205)
+  addRoad(208, 10, 104, 250); // Airport Apron Bypass (links x=0 Airport -> x=205)
 
-  // =====================================
-  // EXPANDED PANIPAT ROAD NETWORK
-  // =====================================
-  // 1. BARSAT ROAD (z = 0, x = 295..535): 16m wide divided boulevard + footpaths + streetlights
+  // 4. EXPANDED PANIPAT ROAD NETWORK (Barsat Rd clean & accessible to PVR/Mall, zero dead-end stubs)
+  // Barsat Road (z = 0, x = 295..535): 16m wide divided boulevard straight to UNITY ONE MORE & PVR
   addRoad(242, 16, 416, 0, false);
-  // Central road divider + dashed lane lines + north/south footpaths
-  for (let segX = 315; segX <= 515; segX += 46) {
+  for (let segX = 315; segX <= 495; segX += 46) {
     scene.add(
       makeMesh(new THREE.BoxGeometry(34, 0.22, 0.8), makeMat(0xb8bcc2), segX, 0.11, 0, false),
       makeMesh(new THREE.BoxGeometry(34, 0.05, 0.2), makeMat(0xe5a93c), segX, 0.23, 0, false)
@@ -169,26 +168,28 @@ export function buildEnvironment(scene, collisionSystem) {
     scene.add(fp);
   });
 
-  // 2. EAST EXPANSION ARTERIALS (Connecting Barsat Road to Tau Devi Lal Park, Residential, Industrial & Sewah)
-  addRoad(10, 740, 360, 95); // Main East-North-South Avenue (z = -275..465)
-  addRoad(10, 460, 440, -45); // Model Town / Park East Avenue (z = -275..185)
-  addRoad(10, 224, 515, 0); // Unity One More / BYE MOTORS / SUPER BIKE Frontage Road (z = -112..112)
+  // East Panipat Arterials (all clean rectangular grid intersections between x=295..515 and z=-275..460)
+  addRoad(10, 740, 360, 95); // Main East-North-South Avenue (z=-275 Sector 11-12 -> z=460 Sewah NH-44)
+  addRoad(10, 455, 440, -50); // Model Town / Tau Devi Lal Park East Avenue (z=-275 -> z=+175 Industrial South)
+  addRoad(10, 350, 515, 5); // Unity One More / BYE MOTORS / SUPER BIKE Frontage Ave (z=-165..+175)
   addRoad(32, 10, 530, -78); // BYE MOTORS driveway spur
   addRoad(32, 10, 530, 78); // SUPER BIKE driveway spur
-  addRoad(230, 10, 410, -90); // Model Town East Road (x = 295..525)
-  addRoad(230, 10, 410, -165); // Park South Boulevard (x = 295..525)
-  addRoad(460, 10, 225, -275); // Sector 11-12 North Boulevard (connects x=0 North Station to Tau Devi Lal Park & x=440!)
-  addRoad(230, 10, 410, 90); // Industrial North Road
-  addRoad(230, 10, 410, 175); // Industrial South Road
-  // 3. SEWAH NH-44 HIGHWAY & BUS STAND CORRIDOR
-  addRoad(12, 130, 0, 405); // South Station -> Sewah West Link (z = 345..465)
-  addRoad(480, 14, 150, 460); // Sewah NH-44 Highway (x = -90..390, passes right in front of Sewah Bus Stand!)
+  addRoad(225, 10, 405, -90); // Model Town East Road (x=295..515)
+  addRoad(225, 10, 405, -165); // Park South Boulevard (x=295..515)
+  addRoad(460, 10, 225, -275); // Sector 11-12 North Boulevard (links x=0..440 along North edge)
+  addRoad(225, 10, 405, 90); // Industrial North Road (x=295..515)
+  addRoad(225, 10, 405, 175); // Industrial South Road (x=295..515)
 
-  // 4. NORTH & WEST HARYANA PLAINS HIGHWAYS (Replacing mountainous outskirts)
-  addRoad(12, 275, -120, -302); // NH-44 North to Karnal past GT Road North Gate (-120, -230)
-  addRoad(430, 10, -210, -275); // West-North Rural Link connecting Babarpur Village to Sector 11-12
-  addRoad(150, 8, -370, 44); // West Canal Farm Road extension
-  addRoad(8, 220, -330, 150); // West Haryana Agricultural Link Road
+  // 5. SEWAH NH-44 HIGHWAY & BUS STAND CORRIDOR (zero stray overhang past endpoints)
+  addRoad(12, 120, 0, 405); // South Station (z=350) -> Sewah NH-44 Highway (z=460)
+  addRoad(418, 14, 156, 460); // Sewah NH-44 Highway (x=-48 ANDHIERA MOTORS -> x=0 -> x=120 Sewah Bus Stand -> x=205 -> x=360 East Ave)
+
+  // 6. NORTH & WEST HARYANA PLAINS RURAL LOOP (closed loop, zero dead-end stubs)
+  addRoad(12, 150, -120, -203); // GT Road North (z=-132 Central Grid across z=-168 & Rail Tracks to Sector 11-12 z=-275)
+  addRoad(430, 10, -210, -275); // North-West Rural Link (x=-425 Babarpur West -> x=-120 GT Rd -> x=0 North Blvd)
+  addRoad(10, 329, -425, -115.5); // Babarpur West Agricultural Link (z=-275 NW Link <-> z=+44 Canal Rd)
+  addRoad(135, 8, -365, 44); // West Canal Farm Road (x=-425 <-> x=-300 River Bridge 1)
+  addRoad(8, 98, -330, 88); // West Haryana Agricultural Link (z=44 Canal Rd <-> z=132 River Bridge 2)
 
   // Shared materials for day/night emissive (declared before flyover lamps)
   const windowMat = makeMat(0x7f9bb5, { roughness: 0.25, metalness: 0.5, emissive: 0xffb040, emissiveIntensity: 0 });
@@ -296,12 +297,14 @@ export function buildEnvironment(scene, collisionSystem) {
     const gx = isX ? gPos : f.crossCenter;
     const gz = isX ? f.crossCenter : gPos;
     const gTex = createSignTexture(
-      isX ? 'FLYOVER → UNITY ONE MORE · PVR' : 'FLYOVER · AIRPORT / SEWAH',
+      f.id === 'north_rail_flyover'
+        ? 'RAILWAY OVERBRIDGE · SEC 11–12 / NORTH STN'
+        : 'FLYOVER · AIRPORT / SEWAH',
       512,
       96,
       '#0b6b3a',
       '#ffffff',
-      34
+      30
     );
     const gm = makeMesh(new THREE.PlaneGeometry(7.2, 1.4), new THREE.MeshBasicMaterial({ map: gTex, side: THREE.DoubleSide }), gx, h + 4.4, gz, false);
     if (isX) gm.rotation.y = Math.PI / 2;

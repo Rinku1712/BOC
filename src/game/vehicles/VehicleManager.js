@@ -108,9 +108,25 @@ export class VehicleManager {
   enterCar(car, player, toast) {
     this.drivingCar = car;
     car.userData.eng = true;
-    player.y = 0;
+    car.userData.wasDriven = true;
+    car.visible = true;
+    car.frustumCulled = false;
+    player.y = car.position.y || 0;
     player.vy = 0;
-    toast('W/S drive · A/D steer · Space brake · X paint · H lights · E/F exit');
+    toast?.('W/S drive · A/D steer · Space brake · X paint · H lights · E/F exit');
+  }
+
+  restoreOwnedVehicles(ownedList = [], showroomCatalog = {}) {
+    if (!Array.isArray(ownedList)) return;
+    ownedList.forEach((ov) => {
+      if (!ov?.key || !ov?.type) return;
+      const fallback = showroomCatalog[ov.showroomId]?.deliverySpawn || { x: -16, z: -22, heading: 0 };
+      const spawnPos = ov.lastPos || fallback;
+      const car = this.spawnOwnedVehicle(ov.key, ov.type, ov.colorHex, spawnPos);
+      car.userData.wasDriven = true;
+      car.frustumCulled = false;
+      car.visible = true;
+    });
   }
 
   exitCar(player, audioSystem, collisionSystem = null) {
@@ -143,14 +159,16 @@ export class VehicleManager {
     this.drivingCar.rotation.x = 0;
     this.drivingCar.rotation.z = 0;
     this.drivingCar = null;
-    audioSystem.setCarEngine(false, 0);
+    audioSystem?.setCarEngine(false, 0);
   }
 
   updateVisibility(playerX, playerZ, cullDist = 260) {
-    const cullSq = cullDist * cullDist;
+    const minVisible = Math.max(230, cullDist);
+    const cullSq = minVisible * minVisible;
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      if (c === this.drivingCar) {
+      // Player-owned, previously driven, and currently driven vehicles NEVER disappear
+      if (c === this.drivingCar || c.userData?.ownedKey || c.userData?.wasDriven) {
         c.visible = true;
         continue;
       }
@@ -267,7 +285,18 @@ export class VehicleManager {
       audioSystem.setCraftSound(false, 50);
     }
 
+    // Remove spawned showroom owned vehicles on world reset (rehydrated if loading a save)
+    for (let i = this.cars.length - 1; i >= 0; i--) {
+      const c = this.cars[i];
+      if (c.userData?.ownedKey) {
+        this.scene.remove(c);
+        this.cars.splice(i, 1);
+      }
+    }
+
     this.cars.forEach((c) => {
+      c.visible = true;
+      c.userData.wasDriven = false;
       const h = c.userData.home;
       if (h) {
         c.position.set(h.x, 0, h.z);

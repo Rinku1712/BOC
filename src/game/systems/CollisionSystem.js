@@ -5,17 +5,17 @@ const GRID_CELL = 24;
 
 export const PANIPAT_FLYOVERS = [
   {
-    id: 'barsat_flyover',
-    name: 'Barsat Road Elevated Flyover',
-    axis: 'x',
-    crossCenter: 0,
-    halfWidth: 4.2,
-    rampStart: 308,
-    deckStart: 348,
-    deckEnd: 452,
-    rampEnd: 492,
-    deckHeight: 6.0,
-    pillarPositions: [352, 376, 400, 424, 448],
+    id: 'north_rail_flyover',
+    name: 'North-East Railway Overbridge (ROB)',
+    axis: 'z',
+    crossCenter: 44,
+    halfWidth: 4.4,
+    rampStart: -236,
+    deckStart: -210,
+    deckEnd: -162,
+    rampEnd: -136,
+    deckHeight: 6.4,
+    pillarPositions: [-158, -175.5, -198, -214],
   },
   {
     id: 'city_spine_flyover',
