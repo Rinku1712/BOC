@@ -51,6 +51,17 @@ export class TrafficSignals {
       this.addSignal(scene, bx + 9, 10, 'ew');
     });
 
+    // Karnal & Sonipat key city chowk signals
+    [
+      [0, -1040],
+      [-120, -1040],
+      [0, 1040],
+      [0, 940],
+    ].forEach(([cx, cz]) => {
+      this.addSignal(scene, cx - 8, cz - 8, 'ew');
+      this.addSignal(scene, cx + 8, cz + 8, 'ns');
+    });
+
     this.applyLights();
   }
 

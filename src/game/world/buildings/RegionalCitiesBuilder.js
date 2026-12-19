@@ -1,0 +1,516 @@
+import * as THREE from 'three';
+import { createSignTexture } from '@/utils/proceduralTextures';
+import { createSeededRandom } from '@/utils/math';
+
+export const REGIONAL_ROAD_SEGMENTS = [
+  // Inter-city NH-44 Highways & Haryana Eastern Expressway
+  { x0: -120, z0: -1210, x1: -120, z1: -440, hw: 6 }, // Panipat <-> Karnal NH-44 GT Road
+  { x0: 0, z0: 455, x1: 0, z1: 1046, hw: 6 }, // Panipat <-> Sonipat NH-44 GT Road
+  { x0: 295, z0: -1210, x1: 295, z1: -270, hw: 5.5 }, // Karnal <-> Panipat Eastern Expressway
+  { x0: 295, z0: 170, x1: 295, z1: 1190, hw: 5.5 }, // Panipat <-> Sonipat Eastern Expressway
+  // Karnal City Grid Roads (z = -1200 .. -860)
+  { x0: 0, z0: -1046, x1: 0, z1: -855, hw: 5.5 }, // Karnal Mall Road (stops south of rail)
+  { x0: 120, z0: -1210, x1: 120, z1: -855, hw: 5 }, // Sector 12 Spine
+  { x0: -210, z0: -1000, x1: -115, z1: -1000, hw: 5 }, // Karna Lake Access crossing (-154, -1000)
+  { x0: -126, z0: -860, x1: 300, z1: -860, hw: 5 }, // Karnal South Entrance Blvd
+  { x0: -126, z0: -960, x1: 300, z1: -960, hw: 5 }, // Kunjpura Market Street
+  { x0: -126, z0: -1040, x1: 300, z1: -1040, hw: 5.5 }, // Karnal Central Chowk Ave
+  { x0: -126, z0: -1145, x1: 300, z1: -1145, hw: 5.5 }, // Karnal Station & Bus Stand Blvd
+  { x0: -126, z0: -1200, x1: 300, z1: -1200, hw: 5 }, // Karnal North Ring
+  // Sonipat City Grid Roads (z = +840 .. +1145)
+  { x0: -195, z0: 935, x1: -195, z1: 1152, hw: 5 }, // Sonipat West Industrial Rd
+  { x0: -80, z0: 835, x1: -80, z1: 1152, hw: 5 }, // Atlas Chowk & Station Link (-80, 1104 Fatak)
+  { x0: 100, z0: 835, x1: 100, z1: 1046, hw: 5 }, // Civil Lines Market Rd
+  { x0: 210, z0: 835, x1: 210, z1: 1046, hw: 5 }, // Sector 14 Institutional Rd
+  { x0: -85, z0: 840, x1: 300, z1: 840, hw: 5.5 }, // Murthal NH-44 Ring
+  { x0: -200, z0: 940, x1: 300, z1: 940, hw: 5 }, // Atlas Market Road (crosses -154, 940 Fatak)
+  { x0: -85, z0: 1040, x1: 300, z1: 1040, hw: 5.5 }, // Subhash Chowk Central Ave
+  { x0: -200, z0: 1145, x1: 300, z1: 1145, hw: 5.5 }, // Sonipat Station & Bus Stand Blvd
+];
+
+export function isBlockedRegionalVegetation(x, z) {
+  // Block toll aprons, city hubs, lakes, markets & stations
+  if (Math.abs(x - -120) < 24 && Math.abs(z - -685) < 36) return true; // Karnal Entry Toll
+  if (Math.abs(x) < 24 && Math.abs(z - 690) < 36) return true; // Sonipat Entry Toll
+  if (Math.abs(x - -154) < 22 && (z < -175 || z > 305)) return true; // West regional rail corridor
+  if (Math.abs(x - 615) < 24 && z > -1150 && z < 1150) return true; // East regional rail corridor
+  if (Math.abs(z - -1104) < 26 && x > -180 && x < 640) return true; // Karnal rail corridor & station
+  if (Math.abs(z - 1104) < 26 && x > -180 && x < 640) return true; // Sonipat rail corridor & station
+  if (x > -245 && x < 325 && z < -790 && z > -1235) return true; // Karnal built-up blocks (city places own park trees)
+  if (x > -265 && x < 325 && z > 790 && z < 1235) return true; // Sonipat built-up blocks
+  return false;
+}
+
+export function buildRegionalCities({
+  scene,
+  collisionSystem,
+  interactionSystem,
+  npcManager,
+  pbr,
+  materials,
+  callbacks = {},
+}) {
+  const rnd = createSeededRandom(303);
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 8);
+  const matCache = new Map();
+  const makeMat = (hex, opts = {}) => {
+    if (!opts.map && opts.emissive === undefined && !opts.transparent) {
+      const k = `${hex}|${opts.roughness ?? 0.8}|${opts.metalness ?? 0.1}`;
+      if (matCache.has(k)) return matCache.get(k);
+      const m = new THREE.MeshStandardMaterial({ color: hex, roughness: opts.roughness ?? 0.8, metalness: opts.metalness ?? 0.1 });
+      matCache.set(k, m);
+      return m;
+    }
+    return new THREE.MeshStandardMaterial({ color: hex, roughness: opts.roughness ?? 0.8, ...opts });
+  };
+
+  const roadMat = materials?.roadMat || makeMat(0x2d323a, { roughness: 0.9 });
+  const lineMat = makeMat(0xe8d36a, { roughness: 0.6 });
+  const windowMat = materials?.windowMat || makeMat(0x162436, { emissive: 0xffd28a, emissiveIntensity: 0 });
+  const lampMat = materials?.lampMat || makeMat(0xfff0c0, { emissive: 0xffcc66, emissiveIntensity: 0 });
+  const brickMat = makeMat(0x9e4c36, { roughness: 0.92 });
+  const woodMat = makeMat(0x6e472b, { roughness: 0.86 });
+  const tankBlackMat = makeMat(0x181c22, { roughness: 0.5 });
+  const tankBlueMat = makeMat(0x1b4e8a, { roughness: 0.45 });
+  const grillMat = makeMat(0x334155, { metalness: 0.55, roughness: 0.42 });
+  const shutterMat = makeMat(0x7a8492, { metalness: 0.5, roughness: 0.45 });
+
+  const karnalGroup = new THREE.Group();
+  const sonipatGroup = new THREE.Group();
+  const highwayGroup = new THREE.Group();
+  scene.add(highwayGroup, karnalGroup, sonipatGroup);
+
+  const addBoxTo = (target, sx, sy, sz, mat, x, y, z, collide = false, lodTier = null) => {
+    const m = new THREE.Mesh(unitBox, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    if (lodTier) m.userData.lodTier = lodTier;
+    target.add(m);
+    if (collide) collisionSystem?.addBox?.(x, z, sx, sz, 60);
+    return m;
+  };
+
+  const addSignTo = (target, txt, x, z, ry, bg, fg, y = 4.6, w = 6.8, h = 1.6) => {
+    const tex = createSignTexture(txt, 512, 128, bg, fg, 36);
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    );
+    board.position.set(x, y, z);
+    board.rotation.y = ry;
+    board.userData.lodTier = 'detail';
+    target.add(board);
+    const pole = new THREE.Mesh(unitCyl, makeMat(0x334155));
+    pole.scale.set(0.11, y, 0.11);
+    pole.position.set(x, y * 0.5, z);
+    pole.userData.lodTier = 'detail';
+    target.add(pole);
+  };
+
+  const addRoadTo = (target, w, d, x, z, dividerColor = 0xe8d36a) => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat);
+    p.rotation.x = -Math.PI / 2;
+    p.position.set(x, 0.022, z);
+    target.add(p);
+    const horiz = w > d;
+    const cl = new THREE.Mesh(
+      new THREE.PlaneGeometry(horiz ? w : 0.28, horiz ? 0.28 : d),
+      dividerColor === 0xe8d36a ? lineMat : makeMat(dividerColor)
+    );
+    cl.rotation.x = -Math.PI / 2;
+    cl.position.set(x, 0.029, z);
+    target.add(cl);
+  };
+
+  // =========================================================
+  // 1. INTER-CITY CONNECTING HIGHWAYS & WELCOME ARCHES
+  // =========================================================
+  addRoadTo(highwayGroup, 12, 770, -120, -825); // NH-44 Panipat <-> Karnal (-440 .. -1210)
+  addRoadTo(highwayGroup, 12, 591, 0, 750.5); // NH-44 Panipat <-> Sonipat (+455 .. +1046)
+  addRoadTo(highwayGroup, 11, 940, 295, -740); // Haryana Eastern Expressway North (-270 .. -1210)
+  addRoadTo(highwayGroup, 11, 1020, 295, 680); // Haryana Eastern Expressway South (+170 .. +1190)
+
+  // Highway Direction & Welcome Boards (Panipat <-> Karnal <-> Sonipat)
+  addSignTo(highwayGroup, 'करनाल 18 किमी · KARNAL ↑', -110, -490, 0, '#0b6b3a', '#fff', 5.0);
+  addSignTo(highwayGroup, 'KARNAL CITY · करनाल में स्वागत है', -120, -760, 0, '#0f766e', '#fde047', 5.8, 12, 1.8);
+  addSignTo(highwayGroup, 'PANIPAT ↓ · KARNAL ↑', 306, -560, Math.PI / 2, '#1e3a8a', '#fff', 5.0);
+  addSignTo(highwayGroup, 'सोनीपत 22 किमी · SONIPAT ↓', 10, 520, Math.PI, '#0b6b3a', '#fff', 5.0);
+  addSignTo(highwayGroup, 'SONIPAT CITY · सोनीपत में स्वागत है', 0, 770, Math.PI, '#9a3412', '#fde047', 5.8, 12, 1.8);
+  addSignTo(highwayGroup, 'PANIPAT ↑ · SONIPAT ↓', 306, 590, Math.PI / 2, '#1e3a8a', '#fff', 5.0);
+
+  // Agricultural Fields along both inter-city NH-44 corridors (kept clear of roads & rail)
+  const fieldMats = [0x5e8f3b, 0xb8a23e, 0x765c3e, 0x4b7a36].map((c) => makeMat(c, { roughness: 0.95 }));
+  [
+    [-250, -560, 75, 110],
+    [-250, -720, 75, 110],
+    [110, -560, 120, 120],
+    [110, -720, 120, 120],
+    [435, -620, 120, 150],
+    [-245, 580, 95, 130],
+    [-245, 740, 95, 130],
+    [140, 620, 110, 140],
+    [445, 620, 125, 160],
+  ].forEach(([fx, fz, fw, fd], idx) => {
+    const plot = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), fieldMats[idx % fieldMats.length]);
+    plot.rotation.x = -Math.PI / 2;
+    plot.position.set(fx, 0.03, fz);
+    highwayGroup.add(plot);
+  });
+
+  // =========================================================
+  // SHARED INDIAN RESIDENTIAL HOUSE & COMMERCIAL SHOP BUILDER
+  // =========================================================
+  const buildCityHouse = (target, x, z, w, d, h, idx, style = 'middle', palette = [0xf2ece0, 0xe8d5b8, 0xd8e2e8, 0xd9c2a3]) => {
+    const wallHex = palette[idx % palette.length];
+    const trims = [0x8b4532, 0x2f4f7a, 0x1b6b4a, 0x9a3412];
+    const trimHex = trims[idx % trims.length];
+
+    addBoxTo(target, w, h, d, makeMat(wallHex, { bumpMap: pbr.facadeBump, bumpScale: 0.04 }), x, h * 0.5, z, true);
+    addBoxTo(target, w + 0.25, 0.5, d + 0.25, makeMat(trimHex), x, h + 0.25, z, false, 'detail');
+    // Plinth course & roof water tank
+    addBoxTo(target, w + 0.14, 0.7, d + 0.14, style === 'village' ? brickMat : makeMat(0x78716c), x, 0.35, z, false, 'detail');
+    const tank = new THREE.Mesh(unitCyl, idx % 2 ? tankBlueMat : tankBlackMat);
+    tank.scale.set(0.6, 1.25, 0.6);
+    tank.position.set(x - w * 0.22, h + 0.9, z - d * 0.2);
+    tank.userData.lodTier = 'detail';
+    target.add(tank);
+
+    const floors = Math.max(1, Math.floor(h / 3.7));
+    for (let s = 0; s < floors; s++) {
+      const fy = 2.2 + s * 3.6;
+      addBoxTo(target, w + 0.1, 0.95, d + 0.1, windowMat, x, fy, z, false, 'detail');
+      addBoxTo(target, w + 0.45, 0.14, d + 0.45, makeMat(0xd6d2c8), x, fy + 0.6, z, false, 'detail');
+      if (s > 0 && style !== 'village') {
+        addBoxTo(target, w * 0.56, 0.72, 0.9, makeMat(0xcbd5e1), x, fy - 0.5, z + d / 2 + 0.45, false, 'detail');
+        addBoxTo(target, w * 0.56, 0.1, 0.9, grillMat, x, fy - 0.12, z + d / 2 + 0.45, false, 'detail');
+      }
+    }
+
+    if (style === 'kothi') {
+      addBoxTo(target, w * 0.46, 0.26, 4.0, makeMat(0xe5dfd4), x - w * 0.2, 3.2, z + d / 2 + 2.0, false, 'detail');
+      addBoxTo(target, w + 2.4, 1.2, 0.25, makeMat(0xe5dfd4), x, 0.6, z + d / 2 + 4.2, true, 'detail');
+      addBoxTo(target, w * 0.3, 2.0, d * 0.3, makeMat(wallHex), x + w * 0.2, h + 1.0, z - d * 0.18, false, 'detail');
+    } else if (style === 'village') {
+      addBoxTo(target, w - 0.4, 0.22, 2.8, brickMat, x, 0.11, z + d / 2 + 1.4, false, 'detail');
+      addBoxTo(target, w, 0.16, 3.0, makeMat(0x8a3b2c), x, 2.95, z + d / 2 + 1.5, false, 'detail');
+    } else {
+      addBoxTo(target, 1.25, 2.15, 0.12, woodMat, x + w * 0.18, 1.12, z + d / 2 + 0.06, false, 'detail');
+    }
+  };
+
+  const buildCityShop = (target, x, z, w, d, name, roofHex, signBg = '#0f766e', facingNorth = false) => {
+    addBoxTo(target, w, 4.4, d, makeMat(0xf1ece1), x, 2.2, z, true);
+    addBoxTo(target, w + 0.3, 0.45, d + 0.3, makeMat(roofHex), x, 4.6, z, false, 'detail');
+    const frontZ = z + (facingNorth ? -d / 2 - 0.12 : d / 2 + 0.12);
+    addBoxTo(target, w * 0.72, 2.2, 0.18, shutterMat, x, 1.25, frontZ, false, 'detail');
+    addSignTo(target, name, x, frontZ + (facingNorth ? -0.1 : 0.1), facingNorth ? Math.PI : 0, signBg, '#ffffff', 3.6, Math.min(w - 0.8, 7), 1.1);
+    npcManager?.spawnRolePerson?.('shopkeeper', x + 1.5, 0, frontZ + (facingNorth ? -1.4 : 1.4), facingNorth ? Math.PI : 0);
+  };
+
+  const buildCityBusStand = (target, x, z, title, accentHex, routeLabel, width = 42) => {
+    addBoxTo(target, width, 0.08, 30, makeMat(0x475569), x, 0.04, z);
+    addBoxTo(target, width - 4, 6.2, 12, makeMat(0xe7e1d5), x, 3.1, z - 8, true);
+    addBoxTo(target, width - 2, 0.8, 14, makeMat(accentHex), x, 6.5, z - 8, false);
+    addSignTo(target, title, x, z - 1.2, 0, accentHex, '#ffffff', 5.2, 18, 2.0);
+    // 3 Boarding Bays + Ticket Counter + Passenger Benches
+    const stepX = Math.max(9.5, (width - 10) / 3);
+    for (let b = 0; b < 3; b++) {
+      const bx = x - stepX + b * stepX;
+      addBoxTo(target, 0.35, 3.4, 0.35, makeMat(0x334155), bx - 3.6, 1.7, z + 2, false, 'detail');
+      addBoxTo(target, 8.6, 0.2, 3.5, makeMat(accentHex), bx, 3.45, z + 2, false, 'detail');
+      addSignTo(target, `BAY ${b + 1} · ${routeLabel}`, bx, z + 3.85, 0, '#111827', '#fde047', 3.1, 4.4, 0.7);
+    }
+    addBoxTo(target, 6, 2.4, 2, makeMat(0x1f2937), x - 10, 1.2, z - 1.5, true, 'detail');
+    [-4, 4, 10].forEach((bxOff) => {
+      addBoxTo(target, 3.0, 0.45, 0.7, woodMat, x + bxOff, 0.25, z - 1.0, false, 'detail');
+      callbacks?.addSeat?.(x + bxOff, z - 1.0, 0, 0.5, '[E] Sit on waiting bench');
+    });
+    npcManager?.spawnRolePerson?.('shopkeeper', x - 10, 0, z, 0);
+    npcManager?.spawnRolePerson?.('railway', x + 7, 0, z + 2, 0);
+    npcManager?.spawnRolePerson?.('police', x - 13, 0, z + 3, 0);
+  };
+
+  const buildPetrolPump = (target, x, z, brand, brandHex) => {
+    addBoxTo(target, 16, 0.1, 12, makeMat(0x374151), x, 0.05, z);
+    addBoxTo(target, 12, 0.35, 8, makeMat(brandHex), x, 4.2, z, false);
+    addBoxTo(target, 1.2, 2.2, 1.0, makeMat(0xe5e7eb), x - 2.5, 1.1, z, true, 'detail');
+    addBoxTo(target, 1.2, 2.2, 1.0, makeMat(0xe5e7eb), x + 2.5, 1.1, z, true, 'detail');
+    addSignTo(target, brand, x, z + 4.1, 0, brandHex, '#ffffff', 4.3, 9, 1.3);
+    interactionSystem?.addSpot?.({
+      x,
+      z,
+      r: 8,
+      label: `[E] Refuel Vehicle (${brand})`,
+      fn: () => callbacks?.onRefuel?.() || callbacks?.toast?.('Bring a vehicle near the pump to refuel'),
+    });
+  };
+
+  const populateCityUtilities = (target, roadPoints, poleXList, poleZ, parkTrees = []) => {
+    const dm = new THREE.Object3D();
+    const poleGeo = new THREE.BoxGeometry(0.18, 6.6, 0.18);
+    const lampBulbGeo = new THREE.SphereGeometry(0.4, 6, 5);
+    const poles = new THREE.InstancedMesh(poleGeo, makeMat(0x334155), roadPoints.length);
+    const bulbs = new THREE.InstancedMesh(lampBulbGeo, lampMat, roadPoints.length);
+    roadPoints.forEach(([lx, lz], i) => {
+      dm.position.set(lx, 3.3, lz);
+      dm.scale.set(1, 1, 1);
+      dm.updateMatrix();
+      poles.setMatrixAt(i, dm.matrix);
+      dm.position.set(lx, 6.65, lz);
+      dm.updateMatrix();
+      bulbs.setMatrixAt(i, dm.matrix);
+    });
+    target.add(poles, bulbs);
+
+    if (poleXList.length > 1) {
+      const ePoles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 7.6, 0.22), makeMat(0x94a3b8), poleXList.length);
+      const wires = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 0.04), makeMat(0x1f2937), poleXList.length - 1);
+      poleXList.forEach((px, idx) => {
+        dm.position.set(px, 3.8, poleZ);
+        dm.scale.set(1, 1, 1);
+        dm.updateMatrix();
+        ePoles.setMatrixAt(idx, dm.matrix);
+        if (idx < poleXList.length - 1) {
+          const nx = poleXList[idx + 1];
+          dm.position.set((px + nx) * 0.5, 7.2, poleZ);
+          dm.scale.set(Math.abs(nx - px), 1, 1);
+          dm.updateMatrix();
+          wires.setMatrixAt(idx, dm.matrix);
+        }
+      });
+      target.add(ePoles, wires);
+    }
+
+    if (parkTrees.length) {
+      const tr = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 3, 6), makeMat(0x5a3d22), parkTrees.length);
+      const lf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.6, 7), makeMat(0x2d6a34), parkTrees.length);
+      parkTrees.forEach(([tx, tz, sc = 1], i) => {
+        dm.position.set(tx, 1.5 * sc, tz);
+        dm.scale.setScalar(sc);
+        dm.updateMatrix();
+        tr.setMatrixAt(i, dm.matrix);
+        dm.position.set(tx, 4.9 * sc, tz);
+        dm.updateMatrix();
+        lf.setMatrixAt(i, dm.matrix);
+      });
+      target.add(tr, lf);
+    }
+  };
+
+  // =========================================================
+  // 2. BUILD KARNAL CITY (z = -1240 .. -800, Rice-Bowl Heritage)
+  // =========================================================
+  // Roads
+  addRoadTo(karnalGroup, 10, 196, 0, -950); // Mall Road Central
+  addRoadTo(karnalGroup, 10, 355, 120, -1032.5); // Sector 12 Spine
+  addRoadTo(karnalGroup, 95, 10, -162.5, -1000); // Karna Lake Access Link
+  [-860, -960, -1040, -1145, -1200].forEach((kz) => addRoadTo(karnalGroup, 422, 10, 88, kz));
+
+  // Karna Lake & Green Park (-205, -1000) — completely west of rail -158
+  const kLake = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 0.14, 24), makeMat(0x1d70a2, { roughness: 0.25 }));
+  kLake.position.set(-205, 0.06, -1000);
+  const kLawn = new THREE.Mesh(new THREE.PlaneGeometry(66, 74), makeMat(0x3a6f33, { roughness: 0.95 }));
+  kLawn.rotation.x = -Math.PI / 2;
+  kLawn.position.set(-205, 0.02, -1000);
+  karnalGroup.add(kLawn, kLake);
+  addSignTo(karnalGroup, 'कर्ण झील पार्क · KARNA LAKE', -178, -974, Math.PI / 2, '#14532d', '#ffffff', 4.0, 8, 1.4);
+
+  // Karnal City Bus Stand (185, -1168) behind Station Blvd -1145
+  buildCityBusStand(karnalGroup, 185, -1172, 'KARNAL CITY BUS STAND · करनाल बस अड्डा', '#0f766e', 'PANIPAT · CHANDIGARH');
+
+  // Kalpana Chawla Govt Hospital (180, -995) & Govt School (180, -915)
+  addBoxTo(karnalGroup, 28, 8.5, 22, makeMat(0xf8fafc), 180, 4.25, -998, true);
+  addBoxTo(karnalGroup, 29, 0.6, 23, makeMat(0xdc2626), 180, 8.7, -998, false);
+  addSignTo(karnalGroup, 'KALPANA CHAWLA HOSPITAL · KARNAL', 180, -986.5, 0, '#991b1b', '#ffffff', 6.5, 13, 1.6);
+  interactionSystem?.addSpot?.({
+    x: 180,
+    z: -982,
+    r: 5,
+    label: '[E] Hospital Treatment (Karnal)',
+    fn: () => callbacks?.openHospital?.() || callbacks?.toast?.('Kalpana Chawla Medical Wing ready'),
+  });
+
+  addBoxTo(karnalGroup, 26, 7.2, 20, makeMat(0xe8d5b8), 180, 3.6, -912, true);
+  addSignTo(karnalGroup, 'DYAL SINGH SCHOOL · KARNAL', 180, -901.5, 0, '#1e3a8a', '#ffffff', 5.4, 11, 1.4);
+
+  // CBI / PNB Bank Branch & Working ATM (55, -1005)
+  addBoxTo(karnalGroup, 18, 5.4, 16, makeMat(0xeaf2f8), 55, 2.7, -1005, true);
+  addBoxTo(karnalGroup, 18.6, 0.5, 16.6, makeMat(0x0f766e), 55, 5.65, -1005, false);
+  addSignTo(karnalGroup, 'PNB · CBI KARNAL BANK & ATM', 55, -996.6, 0, '#065f46', '#ffffff', 4.6, 10, 1.3);
+  interactionSystem?.addSpot?.({
+    x: 55,
+    z: -994,
+    r: 4,
+    label: '[E] Use Karnal Bank ATM',
+    fn: () => callbacks?.openAtm?.(),
+  });
+
+  // Petrol Pump & Haveli Dhaba
+  buildPetrolPump(karnalGroup, -58, -912, 'IndianOil · KARNAL', '#ea580c');
+  buildCityShop(karnalGroup, -62, -832, 18, 12, 'KARNAL HAVELI DHABA', 0x854d0e, '#92400e', false);
+  interactionSystem?.addSpot?.({
+    x: -62,
+    z: -822,
+    r: 4.5,
+    label: '[E] Order Dhaba Meal (Karnal)',
+    fn: () => callbacks?.openFood?.(),
+  });
+
+  // Kunjpura Commercial Market (z = -942 facing -960 Market Rd, and z = -982 facing South)
+  const karnalShops = [
+    [-86, -938, 'KARNAL KIRANA STORE', 0x0f766e],
+    [-40, -938, 'SHARMA SWEETS & HALWAI', 0xb45309],
+    [34, -938, 'BASMATI MART KARNAL', 0x15803d],
+    [82, -938, 'CITY PHARMA & MEDICAL', 0xdc2626],
+    [-42, -990, 'LIBERTY SHOE EMPORIUM', 0x1d4ed8],
+    [34, -990, 'RICE BOWL ELECTRONICS', 0x4338ca],
+  ];
+  karnalShops.forEach(([sx, sz, sName, sCol]) => {
+    buildCityShop(karnalGroup, sx, sz, 15, 11, sName, sCol, '#1f2937', sz > -960);
+  });
+
+  // Karnal Residential Houses (Small, Middle-Class 2-3 Floor, Modern Kothis, Rural Outskirts)
+  const kPalette = [0xf5efe2, 0xe9d8bc, 0xdce6e0, 0xead5c8];
+  [
+    [-64, -1175, 12, 10, 10.6, 'kothi'],
+    [-34, -1175, 11, 10, 7.8, 'middle'],
+    [48, -1175, 12, 10, 10.8, 'kothi'],
+    [84, -1175, 10, 9, 5.2, 'small'],
+    [244, -1175, 12, 10, 8.2, 'middle'],
+    [244, -1085, 13, 10, 10.5, 'kothi'],
+    [244, -1000, 11, 10, 7.8, 'middle'],
+    [244, -912, 10, 9, 5.2, 'small'],
+    [244, -818, 11, 9, 4.4, 'village'],
+    [-62, -792, 10, 9, 4.2, 'village'],
+    [42, -820, 11, 10, 8.0, 'middle'],
+    [82, -820, 10, 9, 5.4, 'small'],
+  ].forEach(([hx, hz, hw, hd, hh, st], i) => buildCityHouse(karnalGroup, hx, hz, hw, hd, hh, i, st, kPalette));
+
+  const karnalLamps = [];
+  for (let lx = -100; lx <= 260; lx += 45) {
+    karnalLamps.push([lx, -952], [lx, -1032], [lx, -1137]);
+  }
+  const kParkTrees = [
+    [-228, -975, 1.0],
+    [-228, -1025, 1.1],
+    [-182, -975, 0.95],
+    [-182, -1025, 1.0],
+    [160, -835, 1.1],
+    [205, -835, 1.0],
+  ];
+  populateCityUtilities(karnalGroup, karnalLamps, [-85, -35, 35, 85, 155, 225, 275], -872, kParkTrees);
+
+  // =========================================================
+  // 3. BUILD SONIPAT CITY (z = +800 .. +1230, Industrial & University Hub)
+  // =========================================================
+  addRoadTo(sonipatGroup, 10, 217, -195, 1043.5); // West Industrial Ave (z=935..1152)
+  addRoadTo(sonipatGroup, 10, 317, -80, 993.5); // Atlas Chowk & Station Link (-80, 1104 Fatak)
+  addRoadTo(sonipatGroup, 10, 211, 100, 940.5); // Civil Lines Rd
+  addRoadTo(sonipatGroup, 10, 211, 210, 940.5); // Sector 14 Institutional Rd
+  addRoadTo(sonipatGroup, 385, 10, 107.5, 840); // Murthal Ring Road (-85..+300)
+  addRoadTo(sonipatGroup, 500, 10, 50, 940); // Atlas Commercial Street (-200..+300)
+  addRoadTo(sonipatGroup, 385, 10, 107.5, 1040); // Subhash Chowk Central Ave
+  addRoadTo(sonipatGroup, 500, 10, 50, 1145); // Sonipat Station & Bus Stand Blvd
+
+  // Murthal NH-44 Paratha Dhaba Hub (56, 810)
+  addBoxTo(sonipatGroup, 26, 5.5, 16, makeMat(0x9a3412), 56, 2.75, 810, true);
+  addBoxTo(sonipatGroup, 28, 0.5, 18, makeMat(0xd97706), 56, 5.75, 810, false);
+  addSignTo(sonipatGroup, 'MURTHAL NH-44 DHABA HUB · मुरथल पराठा', 56, 801.5, Math.PI, '#7c2d12', '#fef08a', 4.8, 13, 1.5);
+  interactionSystem?.addSpot?.({
+    x: 56,
+    z: 799,
+    r: 5,
+    label: '[E] Eat at Murthal Dhaba',
+    fn: () => callbacks?.openFood?.(),
+  });
+
+  // Sonipat Bus Stand (-118, 1176) on Station Blvd -200..300 (clear of West Rail -148 & Atlas -80)
+  buildCityBusStand(sonipatGroup, -118, 1176, 'SONIPAT BUS STAND · सोनीपत बस अड्डा', '#9a3412', 'PANIPAT · DELHI', 34);
+
+  // Sonipat Civil Hospital (155, 988) & Atlas College Campus (155, 892)
+  addBoxTo(sonipatGroup, 28, 8.2, 22, makeMat(0xf8fafc), 155, 4.1, 988, true);
+  addBoxTo(sonipatGroup, 29, 0.6, 23, makeMat(0xdc2626), 155, 8.4, 988, false);
+  addSignTo(sonipatGroup, 'SONIPAT CIVIL HOSPITAL · अस्पताल', 155, 999.5, 0, '#991b1b', '#ffffff', 6.4, 13, 1.6);
+  interactionSystem?.addSpot?.({
+    x: 155,
+    z: 1004,
+    r: 5,
+    label: '[E] Hospital Treatment (Sonipat)',
+    fn: () => callbacks?.openHospital?.() || callbacks?.toast?.('Sonipat Civil Hospital care applied'),
+  });
+
+  addBoxTo(sonipatGroup, 30, 7.6, 20, makeMat(0xd9b38c), 155, 3.8, 892, true);
+  addSignTo(sonipatGroup, 'HINDU COLLEGE · SONIPAT', 155, 902.5, 0, '#1e3a8a', '#ffffff', 5.8, 11, 1.4);
+
+  // PDFC Bank Sonipat & Working ATM (-105, 992)
+  addBoxTo(sonipatGroup, 16, 5.2, 15, makeMat(0xe2e8f0), -108, 2.6, 992, true);
+  addBoxTo(sonipatGroup, 16.6, 0.5, 15.6, makeMat(0x1d4ed8), -108, 5.4, -0 + 992, false);
+  addSignTo(sonipatGroup, 'PDFC BANK · SONIPAT ATM', -108, 984.2, Math.PI, '#1e3a8a', '#ffffff', 4.4, 9, 1.2);
+  interactionSystem?.addSpot?.({
+    x: -108,
+    z: 981,
+    r: 4,
+    label: '[E] Use Sonipat Bank ATM',
+    fn: () => callbacks?.openAtm?.(),
+  });
+
+  // Bharat Petroleum Pump Sonipat (56, 885)
+  buildPetrolPump(sonipatGroup, 56, 885, 'BHARAT PETROLEUM · SONIPAT', '#ca8a04');
+
+  // Atlas Road Commercial Market (z = 922 facing +940, and z = 964)
+  const sonipatShops = [
+    [-40, 918, 'ATLAS CYCLE & SPORTS', 0x9a3412],
+    [45, 918, 'SONIPAT SWEET CORNER', 0xb45309],
+    [-40, 964, 'GUPTA TEXTILES & SAREES', 0x7e22ce],
+    [45, 964, 'HARYANA MEDICAL STORE', 0xdc2626],
+    [155, 956, 'DELHI ELECTRONICS HUB', 0x1d4ed8],
+    [-232, 985, 'ATLAS AUTO SPARES', 0x334155],
+  ];
+  sonipatShops.forEach(([sx, sz, sName, sCol]) => {
+    buildCityShop(sonipatGroup, sx, sz, 15, 11, sName, sCol, '#1f2937', sz > 940);
+  });
+
+  // Sonipat Residential Houses (distinct brick, mustard, slate-cream Haryana styles)
+  const sPalette = [0xf2e4d8, 0xe8cfb6, 0xdfe4ea, 0xe3b89a];
+  [
+    [82, 1178, 12, 10, 10.6, 'kothi'],
+    [142, 1178, 11, 10, 8.0, 'middle'],
+    [252, 1178, 12, 10, 10.8, 'kothi'],
+    [252, 1085, 11, 10, 8.0, 'middle'],
+    [252, 990, 12, 10, 10.4, 'kothi'],
+    [252, 892, 10, 9, 5.4, 'small'],
+    [-38, 1005, 10, 9, 5.2, 'small'],
+    [48, 1005, 12, 10, 8.0, 'middle'],
+    [-234, 912, 10, 9, 4.3, 'village'],
+    [-234, 1055, 11, 9, 5.3, 'small'],
+    [-234, 1175, 10, 9, 4.3, 'village'],
+    [160, 805, 11, 9, 4.4, 'village'],
+  ].forEach(([hx, hz, hw, hd, hh, st], i) => buildCityHouse(sonipatGroup, hx, hz, hw, hd, hh, i + 2, st, sPalette));
+
+  const sonipatLamps = [];
+  for (let lx = -65; lx <= 265; lx += 45) {
+    sonipatLamps.push([lx, 932], [lx, 1032], [lx, 1137]);
+  }
+  const sParkTrees = [
+    [-255, 865, 1.0],
+    [-255, 920, 1.1],
+    [195, 800, 1.05],
+    [240, 800, 0.95],
+    [190, 1195, 1.1],
+    [235, 1195, 1.0],
+  ];
+  populateCityUtilities(sonipatGroup, sonipatLamps, [-55, 25, 130, 185, 240, 275], 1052, sParkTrees);
+
+  return {
+    karnalGroup,
+    sonipatGroup,
+    highwayGroup,
+    updateVisibility(camZ) {
+      karnalGroup.visible = camZ < -390;
+      sonipatGroup.visible = camZ > 390;
+    },
+  };
+}

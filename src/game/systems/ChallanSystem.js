@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAILWAY_CROSSINGS } from '@/constants/gameConstants';
+import { ALL_RAILWAY_CROSSINGS, RAILWAY_CROSSINGS } from '@/constants/gameConstants';
 import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
 import { createSignTexture } from '@/utils/proceduralTextures';
 
@@ -14,12 +14,18 @@ const SIGNAL_JUNCTIONS = [
   { x: 360, z: 0, label: 'Barsat Road Sector Signal' },
   { x: 440, z: 0, label: 'Barsat Commercial Chowk' },
   { x: 515, z: 0, label: 'Unity One More Junction' },
+  { x: 0, z: -1040, label: 'Karnal City Chowk Signal' },
+  { x: -120, z: -1040, label: 'Karnal GT Road Signal' },
+  { x: 0, z: 1040, label: 'Sonipat Subhash Chowk Signal' },
+  { x: 0, z: 940, label: 'Sonipat Atlas Market Signal' },
 ];
 
 const NO_PARKING_ZONES = [
   { x: 0, z: 44, label: 'City Chowk Signal Box' },
   { x: 360, z: 0, label: 'Barsat Rd Chowk' },
   { x: 515, z: 0, label: 'Unity Mall Signal Box' },
+  { x: 0, z: -1040, label: 'Karnal City Chowk Box' },
+  { x: 0, z: 1040, label: 'Sonipat Subhash Chowk Box' },
 ];
 
 const TRAFFIC_POSTS = [
@@ -28,6 +34,8 @@ const TRAFFIC_POSTS = [
   [81, 81, -Math.PI * 0.25],
   [353, 10, Math.PI * 0.25],
   [508, 10, Math.PI * 0.25],
+  [9, -1048, -Math.PI * 0.75],
+  [9, 1048, -Math.PI * 0.25],
 ];
 
 const RULE_SIGNS = [
@@ -289,7 +297,7 @@ export class ChallanSystem {
 
     // 2. Closed Railway Crossing Violation (checks exact per-crossing gate state `cr.closed`)
     if (this.cooldowns.railGate <= 0 && speedMps > 3.2) {
-      const activeCrossings = railwayNetwork?.network?.crossings || (railwayNetwork?.barClosed ? RAILWAY_CROSSINGS : []);
+      const activeCrossings = railwayNetwork?.network?.crossings || (railwayNetwork?.barClosed ? ALL_RAILWAY_CROSSINGS : []);
       for (let i = 0; i < activeCrossings.length; i++) {
         const cr = activeCrossings[i];
         const isClosed = cr.closed ?? !!railwayNetwork?.barClosed;
@@ -352,11 +360,17 @@ export class ChallanSystem {
           isWrongSide = true;
           wrongLoc = 'NH-44 Sewah Bypass';
         }
-      } else if (Math.abs(vx - -120) < 8 && vz < -195 && vz > -435 && Math.abs(vz - -355) > 26) {
+      } else if (Math.abs(vx - -120) < 8 && vz < -195 && vz > -1020 && Math.abs(vz - -355) > 26 && Math.abs(vz - -685) > 26) {
         // Karnal Road GT Highway (LHT: Northbound -Z in west lane x < -121.4; Southbound +Z in east lane x > -118.6)
         if ((moveZ < -0.65 && vx > -118.6) || (moveZ > 0.65 && vx < -121.4)) {
           isWrongSide = true;
-          wrongLoc = 'Karnal Road Highway';
+          wrongLoc = vz < -685 ? 'Karnal GT Road Highway' : 'Karnal Road Highway';
+        }
+      } else if (Math.abs(vx) < 8 && vz > 468 && vz < 1030 && Math.abs(vz - 690) > 26) {
+        // Panipat-Sonipat NH-44 Highway (LHT: Southbound +Z in west/east? Wait: Southbound +Z heading 0 uses east/right? No, LHT Southbound +Z uses East x > 1.4, Northbound -Z uses West x < -1.4 -> matching TrafficManager lines!)
+        if ((moveZ < -0.65 && vx > 1.4) || (moveZ > 0.65 && vx < -1.4)) {
+          isWrongSide = true;
+          wrongLoc = 'Sonipat NH-44 Highway';
         }
       }
     }

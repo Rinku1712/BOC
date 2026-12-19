@@ -1,4 +1,4 @@
-import { RAILWAY_STATIONS } from '@/constants/gameConstants';
+import { ALL_RAILWAY_STATIONS } from '@/constants/gameConstants';
 import { riverCenterX, riverHalfWidth } from '@/constants/worldLocations';
 
 const GRID_CELL = 24;
@@ -57,8 +57,8 @@ export function evaluateFlyoverAt(f, x, z) {
  * in each station's exact local coordinate frame.
  */
 export function evaluateStationSurfaceAt(x, z, currentY = 0) {
-  for (let i = 0; i < RAILWAY_STATIONS.length; i++) {
-    const st = RAILWAY_STATIONS[i];
+  for (let i = 0; i < ALL_RAILWAY_STATIONS.length; i++) {
+    const st = ALL_RAILWAY_STATIONS[i];
     const dx = x - st.x;
     const dz = z - st.z;
     if (Math.abs(dx) > 34 || Math.abs(dz) > 34) continue;
@@ -66,10 +66,10 @@ export function evaluateStationSurfaceAt(x, z, currentY = 0) {
     // Exact inverse transform matching Three.js Y-rotation of buildSingleStation
     let lx = 0;
     let lz = 0;
-    if (st.id === 'north') {
+    if (st.id === 'north' || st.id === 'karnal') {
       lx = dx;
       lz = dz;
-    } else if (st.id === 'south') {
+    } else if (st.id === 'south' || st.id === 'sonipat') {
       lx = -dx;
       lz = -dz;
     } else if (st.id === 'west') {
@@ -192,10 +192,10 @@ export class CollisionSystem {
     let wz = st.z;
     let ww = w;
     let wd = d;
-    if (st.id === 'north') {
+    if (st.id === 'north' || st.id === 'karnal') {
       wx += lx;
       wz += lz;
-    } else if (st.id === 'south') {
+    } else if (st.id === 'south' || st.id === 'sonipat') {
       wx -= lx;
       wz -= lz;
     } else if (st.id === 'west') {

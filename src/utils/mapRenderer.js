@@ -3,15 +3,17 @@ import {
   GRID_STEP,
   LAKE_CENTER,
   RAIL_LOOP,
+  REGIONAL_RAIL_LOOP,
 } from '@/constants/gameConstants';
+import { REGIONAL_ROAD_SEGMENTS } from '@/game/world/buildings/RegionalCitiesBuilder';
 import { riverCenterX, riverHalfWidth } from '@/constants/worldLocations';
 
-function traceLoopPath(ctx, X, Z, off) {
-  const wx = RAIL_LOOP.westX - off;
-  const ex = RAIL_LOOP.eastX + off;
-  const nz = RAIL_LOOP.northZ - off;
-  const sz = RAIL_LOOP.southZ + off;
-  const r = RAIL_LOOP.innerRadius + off;
+function traceRectLoopPath(ctx, X, Z, loopCfg, off) {
+  const wx = loopCfg.westX - off;
+  const ex = loopCfg.eastX + off;
+  const nz = loopCfg.northZ - off;
+  const sz = loopCfg.southZ + off;
+  const r = loopCfg.innerRadius + off;
 
   const xLeft = X(wx);
   const xRight = X(ex);
@@ -33,9 +35,9 @@ function traceLoopPath(ctx, X, Z, off) {
 }
 
 export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
-  // Expanded Panipat Terrain bounds (1420x1420)
+  // Regional Haryana Terrain bounds (Panipat + Karnal + Sonipat)
   ctx.fillStyle = '#13251a';
-  ctx.fillRect(X(-710), Z(-710), 1420 * scale, 1420 * scale);
+  ctx.fillRect(X(-1520), Z(-1520), 3040 * scale, 3040 * scale);
 
   // Flat Haryana Agricultural Fields & NW Babarpur Johad Pond
   ctx.fillStyle = '#1c3b20';
@@ -188,15 +190,34 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.lineTo(X(-300), Z(44));
   ctx.moveTo(X(-330), Z(44));
   ctx.lineTo(X(-330), Z(132));
+  // Regional Inter-City Highways & Karnal + Sonipat City Road Networks
+  REGIONAL_ROAD_SEGMENTS.forEach((s) => {
+    ctx.moveTo(X(s.x0), Z(s.z0));
+    ctx.lineTo(X(s.x1), Z(s.z1));
+  });
   ctx.stroke();
 
-  // Sewah Bus Stand apron, Unity One More footprint & Karnal Road Toll Plaza apron
+  // Karna Lake Park (Karnal)
+  ctx.fillStyle = '#1d4d27';
+  ctx.fillRect(X(-238), Z(-1037), 66 * scale, 74 * scale);
+  ctx.fillStyle = '#1b557c';
+  ctx.beginPath();
+  ctx.arc(X(-205), Z(-1000), 20 * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sewah Bus Stand, Unity One More, Karnal/Sonipat Bus Stands & 3 Toll Plazas
   ctx.fillStyle = '#475569';
   ctx.fillRect(X(76), Z(466), 88 * scale, 48 * scale);
+  ctx.fillRect(X(164), Z(-1187), 42 * scale, 30 * scale); // Karnal Bus Stand
+  ctx.fillRect(X(-135), Z(1161), 34 * scale, 30 * scale); // Sonipat Bus Stand
   ctx.fillStyle = '#3b2f3d';
   ctx.fillRect(X(534), Z(-32), 56 * scale, 64 * scale);
   ctx.fillStyle = '#1756b0';
   ctx.fillRect(X(-134), Z(-362), 28 * scale, 14 * scale);
+  ctx.fillStyle = '#0f766e';
+  ctx.fillRect(X(-134), Z(-692), 28 * scale, 14 * scale);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(X(-14), Z(683), 28 * scale, 14 * scale);
 
   // Bridges
   ctx.fillStyle = '#b4bcc8';
@@ -212,14 +233,19 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.fillStyle = '#242830';
   ctx.fillRect(X(-108), Z(277), 303 * scale, 26 * scale);
 
-  // Connected Dual-Track Perimeter Railway Loop (Inner & Outer)
+  // Connected Dual-Track Perimeter Railway Loop + Regional Karnal–Panipat–Sonipat Mainline
   ctx.save();
   ctx.lineWidth = Math.max(1.5, 2.2 * scale);
   ctx.strokeStyle = '#9aa3b2';
   ctx.setLineDash([7, 4]);
-  traceLoopPath(ctx, X, Z, 0);
+  traceRectLoopPath(ctx, X, Z, RAIL_LOOP, 0);
   ctx.stroke();
-  traceLoopPath(ctx, X, Z, RAIL_LOOP.trackOffset);
+  traceRectLoopPath(ctx, X, Z, RAIL_LOOP, RAIL_LOOP.trackOffset);
+  ctx.stroke();
+  ctx.strokeStyle = '#cbd5e1';
+  traceRectLoopPath(ctx, X, Z, REGIONAL_RAIL_LOOP, 0);
+  ctx.stroke();
+  traceRectLoopPath(ctx, X, Z, REGIONAL_RAIL_LOOP, REGIONAL_RAIL_LOOP.trackOffset);
   ctx.stroke();
   ctx.restore();
 

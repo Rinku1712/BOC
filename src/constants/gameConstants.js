@@ -4,12 +4,14 @@ export const TUTORIAL_KEY = 'btc.tut';
 export const FLIGHT_HELP_KEY = 'btc.fly';
 export const GALLERY_KEY = 'btc.gallery';
 
-export const WORLD_BOUNDS = 640;
+export const WORLD_BOUNDS = 1520;
 export const GRID_STEP = 44;
 export const GRID_RANGE = [-3, -2, -1, 0, 1, 2, 3];
 
 export const LAKE_CENTER = { x: 170, z: 140, waterRadius: 55, sandRadius: 64 };
 export const MANDI_CENTER = { x: 60, z: -152 };
+export const KARNAL_CENTER = { x: 0, z: -1020 };
+export const SONIPAT_CENTER = { x: 0, z: 1020 };
 
 // Connected dual-track perimeter railway loop around Panipat
 // Inner track runs Clockwise; Outer track runs Counter-Clockwise (8m radial offset)
@@ -83,6 +85,61 @@ export const RAILWAY_CROSSINGS = [
   { id: 'west_s_x', x: -154, z: 44, axis: 'ns', label: 'Canal Rd Fatak' },
   { id: 'west_b_x', x: -154, z: 132, axis: 'ns', label: 'River Bridge Fatak' },
 ];
+
+// Inter-City Regional Mainline Rail Loop connecting Panipat West Trunk to Karnal (North) & Sonipat (South)
+export const REGIONAL_RAIL_LOOP = {
+  westX: -150,
+  eastX: 615,
+  northZ: -1100,
+  southZ: 1100,
+  innerRadius: 24,
+  trackOffset: 8,
+};
+
+export const REGIONAL_RAIL_STATIONS = [
+  {
+    id: 'karnal',
+    name: 'Karnal Railway Station',
+    hindiName: 'करनाल जंक्शन',
+    code: 'KUN',
+    city: 'Karnal',
+    x: 0,
+    z: -1104,
+    orientation: 'horizontal',
+    buildingPos: { x: 0, z: -1124.5 },
+    roadPos: { x: 0, z: -1145 },
+    accentColor: '#0f766e',
+  },
+  {
+    id: 'sonipat',
+    name: 'Sonipat Railway Station',
+    hindiName: 'सोनीपत जंक्शन',
+    code: 'SNP',
+    city: 'Sonipat',
+    x: 0,
+    z: 1104,
+    orientation: 'horizontal',
+    buildingPos: { x: 0, z: 1124.5 },
+    roadPos: { x: 0, z: 1145 },
+    accentColor: '#9a3412',
+  },
+];
+
+export const ALL_RAILWAY_STATIONS = [...RAILWAY_STATIONS, ...REGIONAL_RAIL_STATIONS];
+
+export const REGIONAL_RAIL_CROSSINGS = [
+  { id: 'reg_nw_275', x: -154, z: -275, axis: 'ns', label: 'Sector 12 West Fatak' },
+  { id: 'reg_nw_440', x: -154, z: -440, axis: 'ns', label: 'Karnal Bypass Rail Fatak' },
+  { id: 'reg_kr_lake', x: -154, z: -1000, axis: 'ns', label: 'Karna Lake Rail Fatak' },
+  { id: 'reg_kr_gt', x: -120, z: -1104, axis: 'ew', label: 'Karnal GT Road Fatak' },
+  { id: 'reg_kr_exp', x: 295, z: -1104, axis: 'ew', label: 'Karnal Expressway Fatak' },
+  { id: 'reg_sw_350', x: -154, z: 350, axis: 'ns', label: 'Panipat South Ring Fatak' },
+  { id: 'reg_sn_940', x: -154, z: 940, axis: 'ns', label: 'Sonipat Atlas Rd Fatak' },
+  { id: 'reg_sn_stn', x: -80, z: 1104, axis: 'ew', label: 'Sonipat Station Link Fatak' },
+  { id: 'reg_sn_exp', x: 295, z: 1104, axis: 'ew', label: 'Sonipat Expressway Fatak' },
+];
+
+export const ALL_RAILWAY_CROSSINGS = [...RAILWAY_CROSSINGS, ...REGIONAL_RAIL_CROSSINGS];
 
 export const TRAIN_LENGTH = 56;
 

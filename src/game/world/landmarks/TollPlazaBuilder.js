@@ -2,24 +2,40 @@ import * as THREE from 'three';
 import { createSignTexture } from '@/utils/proceduralTextures';
 
 export const KARNAL_TOLL_POS = { x: -120, z: -355 };
+export const KARNAL_ENTRY_TOLL_POS = { x: -120, z: -685 };
+export const SONIPAT_ENTRY_TOLL_POS = { x: 0, z: 690 };
 
 const HEAVY_CATS = new Set(['bus', 'truck']);
 const EXEMPT_CATS = new Set(['bike', 'scooter', 'bicycle']);
 
-export function getTollFeeForVehicle(veh) {
+export function getTollFeeForVehicle(veh, carFee = 40, heavyFee = 80) {
   if (!veh) return 0;
   const vType = veh.userData?.type ?? veh.type;
   const vCat = veh.userData?.T?.category ?? veh.category;
   if (vType === 'police' || vType === 'ambulance' || EXEMPT_CATS.has(vCat)) return 0;
   if (HEAVY_CATS.has(vCat) || vType === 'bus' || vType === 'ebus' || vType === 'truck' || vType === 'tractor') {
-    return 80;
+    return heavyFee;
   }
-  return 40;
+  return carFee;
 }
 
-export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
-  const CX = KARNAL_TOLL_POS.x;
-  const CZ = KARNAL_TOLL_POS.z;
+export function createHighwayTollPlaza({
+  scene,
+  collisionSystem,
+  npcManager,
+  id = 'karnal_toll',
+  x = KARNAL_TOLL_POS.x,
+  z = KARNAL_TOLL_POS.z,
+  title = 'NHAI · KARNAL ROAD TOLL PLAZA · NH-44',
+  shortName = 'Karnal Road Toll',
+  canopyColor = 0x1756b0,
+  canopyHex = '#1756b0',
+  carFee = 40,
+  heavyFee = 80,
+  laneTitles = ['LANE 1 · FASTag ←', 'LANE 2 · CASH/FASTag', 'LANE 3 · FASTag →', 'LANE 4 · BUS/TRUCK'],
+} = {}) {
+  const CX = x;
+  const CZ = z;
 
   const group = new THREE.Group();
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -35,7 +51,7 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
       opacity: opts.opacity ?? 1,
     });
 
-  const cobaltMat = makeMat(0x1756b0, { roughness: 0.42, metalness: 0.25 });
+  const cobaltMat = makeMat(canopyColor, { roughness: 0.42, metalness: 0.25 });
   const fasciaTrimMat = makeMat(0xf8fafc, { roughness: 0.45 });
   const steelMat = makeMat(0x1e293b, { roughness: 0.45, metalness: 0.65 });
   const concreteMat = makeMat(0x94a3b8, { roughness: 0.9 });
@@ -108,12 +124,12 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
 
   // Overhead white-framed lane signboards & canopy facade boards
   const canopyTex = createSignTexture(
-    'NHAI · KARNAL ROAD TOLL PLAZA · NH-44',
+    title,
     1024,
     140,
-    '#1756b0',
+    canopyHex,
     '#ffffff',
-    40
+    38
   );
   [-6.88, 6.88].forEach((zOff) => {
     const faceSign = new THREE.Mesh(
@@ -124,8 +140,7 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
     group.add(faceSign);
   });
 
-  // Individual Lane FASTag / Cash Display Boards + Roof Floodlight Masts (matching Reference Image 2)
-  const laneTitles = ['LANE 1 · FASTag ←', 'LANE 2 · CASH/FASTag', 'LANE 3 · FASTag →', 'LANE 4 · BUS/TRUCK'];
+  // Individual Lane FASTag / Cash Display Boards + Roof Floodlight Masts
   laneOffsets.forEach((lxOff, idx) => {
     const lx = CX + lxOff;
     const isNorthbound = lxOff < 0;
@@ -138,12 +153,13 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
     lBoard.position.set(lx, 5.45, signZ);
     group.add(lBoard);
 
-    // Floodlight mast angled above blue fascia
+    // Floodlight mast angled above fascia
     addBox(0.1, 1.4, 0.1, steelMat, lx, 8.15, signZ * 0.999);
     addBox(0.45, 0.2, 0.25, lampGlowMat, lx, 8.85, signZ);
 
     // Roadside toll booth fare LED mini-board
-    const fTex = createSignTexture(idx === 3 ? '₹80 TRUCK / BUS · FREE 2W' : '₹40 CAR · ₹80 HEAVY · FREE 2W', 512, 96, '#0f172a', '#4ade80', 30);
+    const fareTxt = idx === 3 ? `₹${heavyFee} TRUCK / BUS · FREE 2W` : `₹${carFee} CAR · ₹${heavyFee} HEAVY · FREE 2W`;
+    const fTex = createSignTexture(fareTxt, 512, 96, '#0f172a', '#4ade80', 30);
     const fBoard = new THREE.Mesh(
       new THREE.PlaneGeometry(2.2, 0.48),
       new THREE.MeshBasicMaterial({ map: fTex, side: THREE.DoubleSide })
@@ -205,6 +221,9 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
   let lastPassedFeeTime = 0;
 
   return {
+    id,
+    x: CX,
+    z: CZ,
     group,
     lanes,
     getPromptForDriver(drivingCar) {
@@ -214,14 +233,14 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
       if (Math.abs(dx - CX) > 15 || Math.abs(dz - CZ) > 14) return null;
       const lane = findLaneForX(dx);
       if (lane.openProgress > 0.7 || performance.now() < lane.paidUntil) {
-        return { label: 'NH-44 Toll Barrier Open · Drive Through', canPay: false, lane };
+        return { label: `${shortName} Barrier Open · Drive Through`, canPay: false, lane };
       }
-      const fee = getTollFeeForVehicle(drivingCar);
+      const fee = getTollFeeForVehicle(drivingCar, carFee, heavyFee);
       if (fee === 0) {
         return { label: 'FASTag Exempt Lane · Barrier Lifting...', canPay: false, lane };
       }
       return {
-        label: `[E] Pay Karnal Toll ₹${fee} · Open Barrier`,
+        label: `[E] Pay ${shortName} ₹${fee} · Open Barrier`,
         canPay: true,
         fee,
         lane,
@@ -240,16 +259,16 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
       } else if ((player.bank ?? 0) >= fee) {
         player.bank -= fee;
       } else {
-        toast?.(`Need ₹${fee} cash or bank balance for NH-44 Toll!`);
+        toast?.(`Need ₹${fee} cash or bank balance for ${shortName}!`);
         return false;
       }
 
       if (Array.isArray(player.bankLog)) {
         const vehName = drivingCar.userData?.T?.label || drivingCar.userData?.type || drivingCar.label || drivingCar.type || 'Vehicle';
         player.bankLog.unshift({
-          id: `toll_${now}`,
+          id: `toll_${id}_${now}`,
           type: 'toll',
-          label: `NH-44 Karnal Toll (${vehName})`,
+          label: `${shortName} (${vehName})`,
           amount: -fee,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         });
@@ -279,7 +298,7 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
           dY < 2 &&
           Math.abs(dX - lane.x) < 2.8 &&
           Math.abs(dZ - CZ) < 12 &&
-          getTollFeeForVehicle(drivingCar) === 0
+          getTollFeeForVehicle(drivingCar, carFee, heavyFee) === 0
         ) {
           wantOpen = true;
         }
@@ -301,10 +320,83 @@ export function createKarnalTollPlaza({ scene, collisionSystem, npcManager }) {
         lane.openProgress += (target - lane.openProgress) * Math.min(1, dt * rate);
         if (Math.abs(lane.openProgress - target) < 0.01) lane.openProgress = target;
 
-        // Negative Z-rotation raises the arm anchored on right island (+2.15m) upward cleanly
         lane.pivot.rotation.z = -lane.openProgress * (Math.PI * 0.44);
-        // Disable gate collider once raised above 55%
         lane.col.h = lane.openProgress > 0.55 ? -1 : 4;
+      }
+    },
+  };
+}
+
+export function createKarnalTollPlaza(opts) {
+  return createHighwayTollPlaza(opts);
+}
+
+export function createAllTollPlazas({ scene, collisionSystem, npcManager }) {
+  const plazas = [
+    createHighwayTollPlaza({
+      scene,
+      collisionSystem,
+      npcManager,
+      id: 'panipat_karnal',
+      x: KARNAL_TOLL_POS.x,
+      z: KARNAL_TOLL_POS.z,
+      title: 'NHAI · KARNAL ROAD TOLL PLAZA · NH-44',
+      shortName: 'Karnal Toll',
+      canopyColor: 0x1756b0,
+      canopyHex: '#1756b0',
+      carFee: 40,
+      heavyFee: 80,
+    }),
+    createHighwayTollPlaza({
+      scene,
+      collisionSystem,
+      npcManager,
+      id: 'karnal_entry',
+      x: KARNAL_ENTRY_TOLL_POS.x,
+      z: KARNAL_ENTRY_TOLL_POS.z,
+      title: 'NHAI · KARNAL CITY ENTRANCE TOLL · NH-44',
+      shortName: 'Karnal Entrance Toll',
+      canopyColor: 0x0f766e,
+      canopyHex: '#0f766e',
+      carFee: 40,
+      heavyFee: 80,
+      laneTitles: ['LANE 1 · KARNAL ↑', 'LANE 2 · FASTag ↑', 'LANE 3 · PANIPAT ↓', 'LANE 4 · TRUCK/BUS'],
+    }),
+    createHighwayTollPlaza({
+      scene,
+      collisionSystem,
+      npcManager,
+      id: 'sonipat_entry',
+      x: SONIPAT_ENTRY_TOLL_POS.x,
+      z: SONIPAT_ENTRY_TOLL_POS.z,
+      title: 'NHAI · SONIPAT CITY ENTRANCE TOLL · NH-44',
+      shortName: 'Sonipat Entrance Toll',
+      canopyColor: 0xb45309,
+      canopyHex: '#b45309',
+      carFee: 40,
+      heavyFee: 80,
+      laneTitles: ['LANE 1 · SONIPAT ↓', 'LANE 2 · FASTag ↓', 'LANE 3 · PANIPAT ↑', 'LANE 4 · TRUCK/BUS'],
+    }),
+  ];
+
+  return {
+    plazas,
+    getPromptForDriver(drivingCar) {
+      for (let i = 0; i < plazas.length; i++) {
+        const p = plazas[i].getPromptForDriver(drivingCar);
+        if (p) return p;
+      }
+      return null;
+    },
+    tryPayToll(drivingCar, player, toast, audio) {
+      for (let i = 0; i < plazas.length; i++) {
+        if (plazas[i].tryPayToll(drivingCar, player, toast, audio)) return true;
+      }
+      return false;
+    },
+    update(dt, { drivingCar = null, aiVehicles = [] } = {}) {
+      for (let i = 0; i < plazas.length; i++) {
+        plazas[i].update(dt, { drivingCar, aiVehicles });
       }
     },
   };

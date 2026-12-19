@@ -1,4 +1,8 @@
-import { LAKE_CENTER, MANDI_CENTER, RAILWAY_STATIONS } from './gameConstants';
+import {
+  ALL_RAILWAY_STATIONS,
+  LAKE_CENTER,
+  MANDI_CENTER,
+} from './gameConstants';
 
 export const LANDMARKS = [
   { id: 0, name: 'Central Fountain', x: 0, z: 0, category: 'landmark' },
@@ -6,6 +10,8 @@ export const LANDMARKS = [
   { id: 2, name: 'Old Village', x: -195, z: 172, category: 'landmark' },
   { id: 3, name: 'Skyline Tower', x: 66, z: 66, category: 'landmark' },
   { id: 4, name: 'GT Road North Gate', x: -120, z: -230, category: 'landmark' },
+  { id: 5, name: 'Karna Lake Park (Karnal)', x: -205, z: -1000, category: 'landmark' },
+  { id: 6, name: 'Murthal NH-44 Hub (Sonipat)', x: 56, z: 815, category: 'landmark' },
 ];
 
 export const ORB_SPOTS = [
@@ -47,7 +53,7 @@ export const MAP_POIS = [
   { id: 'barsat_market', name: 'Barsat Road Market', x: 400, z: 0, code: 'S', color: '#38bdf8', category: 'shop' },
   { id: 'mandir', name: 'Mandir', x: 219, z: 40, code: 'ॐ', color: '#f59e0b', category: 'building' },
   { id: 'airport', name: 'Panipat Airport', x: 0, z: 238, code: '✈', color: '#38bdf8', category: 'airport' },
-  ...RAILWAY_STATIONS.map((st) => ({
+  ...ALL_RAILWAY_STATIONS.map((st) => ({
     id: `stn_${st.id}`,
     name: st.name,
     x: st.buildingPos.x,
@@ -56,6 +62,23 @@ export const MAP_POIS = [
     color: '#60a5fa',
     category: 'rail',
   })),
+  // Karnal City POIs
+  { id: 'karnal_entry_toll', name: 'Karnal NH-44 Entrance Toll Plaza', x: -120, z: -685, code: '₹', color: '#0f766e', category: 'transport' },
+  { id: 'karnal_bus', name: 'Karnal City Bus Stand', x: 185, z: -1165, code: 'B', color: '#0d9488', category: 'transport' },
+  { id: 'karnal_lake', name: 'Karna Lake & Park', x: -205, z: -1000, code: '🌳', color: '#22c55e', category: 'park' },
+  { id: 'karnal_hospital', name: 'Kalpana Chawla Hospital, Karnal', x: 180, z: -990, code: '+', color: '#ef4444', category: 'hospital' },
+  { id: 'karnal_bank', name: 'CBI & PNB Bank, Karnal', x: 55, z: -1005, code: '₹', color: '#10b981', category: 'bank' },
+  { id: 'karnal_petrol', name: 'IndianOil Petrol Pump, Karnal', x: -58, z: -915, code: 'P', color: '#fb923c', category: 'shop' },
+  { id: 'karnal_market', name: 'Kunjpura Market, Karnal', x: 15, z: -960, code: 'S', color: '#38bdf8', category: 'shop' },
+  { id: 'karnal_dhaba', name: 'Karnal Haveli Dhaba', x: -62, z: -855, code: 'D', color: '#f59e0b', category: 'shop' },
+  // Sonipat City POIs
+  { id: 'sonipat_entry_toll', name: 'Sonipat NH-44 Entrance Toll Plaza', x: 0, z: 690, code: '₹', color: '#b45309', category: 'transport' },
+  { id: 'murthal_dhaba', name: 'Murthal Paratha Dhaba Hub', x: 56, z: 815, code: 'D', color: '#f59e0b', category: 'shop' },
+  { id: 'sonipat_bus', name: 'Sonipat City Bus Stand', x: -125, z: 1168, code: 'B', color: '#ea580c', category: 'transport' },
+  { id: 'sonipat_hospital', name: 'Sonipat Civil Hospital', x: 155, z: 985, code: '+', color: '#ef4444', category: 'hospital' },
+  { id: 'sonipat_bank', name: 'PDFC Bank, Sonipat', x: -105, z: 995, code: '₹', color: '#10b981', category: 'bank' },
+  { id: 'sonipat_petrol', name: 'Bharat Petroleum, Sonipat', x: 56, z: 875, code: 'P', color: '#fb923c', category: 'shop' },
+  { id: 'sonipat_market', name: 'Atlas Road Market, Sonipat', x: 15, z: 940, code: 'S', color: '#38bdf8', category: 'shop' },
   { id: 'ghat_lake', name: 'River Ghat Temple', x: 100, z: 140, code: 'G', color: '#fbbf24', category: 'building' },
   { id: 'boat_lake', name: 'Lakeshore Boats', x: 123, z: 142, code: '⚓', color: '#2dd4bf', category: 'boat' },
   { id: 'boat_river', name: 'River Boat Ghat', x: -232, z: 200, code: '⚓', color: '#2dd4bf', category: 'boat' },
@@ -99,6 +122,35 @@ export function isOnBridge(z) {
 
 export function getDistrictName(x, z, activeRoomName = null) {
   if (activeRoomName) return activeRoomName;
+  // Karnal & Sonipat Toll Plazas + Stations + Districts
+  if (Math.hypot(x - -120, z - -685) < 42) return 'Karnal NH-44 Entrance Toll Plaza';
+  if (Math.hypot(x - 0, z - 690) < 42) return 'Sonipat NH-44 Entrance Toll Plaza';
+  if (Math.hypot(x - 185, z - -1165) < 38) return 'Karnal City Bus Stand';
+  if (Math.hypot(x - -205, z - -1000) < 55) return 'Karna Lake & Park, Karnal';
+  if (Math.hypot(x - 180, z - -990) < 32) return 'Kalpana Chawla Hospital, Karnal';
+  if (Math.hypot(x - 56, z - 815) < 38) return 'Murthal Dhaba Hub · Sonipat NH-44';
+  if (Math.hypot(x - -125, z - 1168) < 38) return 'Sonipat City Bus Stand';
+  if (Math.hypot(x - 155, z - 985) < 32) return 'Sonipat Civil Hospital';
+  for (const st of ALL_RAILWAY_STATIONS) {
+    if (Math.hypot(x - st.x, z - st.z) < 32) {
+      return st.name;
+    }
+  }
+  if (z < -760) {
+    if (Math.abs(z - -960) < 32 && Math.abs(x) < 130) return 'Kunjpura Market, Karnal';
+    if (z < -1075) return 'Station Colony, Karnal';
+    if (x > 110) return 'Sector 12, Karnal';
+    return 'Karnal City, Haryana';
+  }
+  if (z < -560) return 'Panipat–Karnal Highway · NH-44';
+  if (z > 760) {
+    if (Math.abs(z - 940) < 32 && Math.abs(x) < 130) return 'Atlas Market, Sonipat';
+    if (z > 1075) return 'Station & Bus Enclave, Sonipat';
+    if (x > 105) return 'Sector 14, Sonipat';
+    return 'Sonipat City, Haryana';
+  }
+  if (z > 555) return 'Panipat–Sonipat Highway · NH-44';
+
   if (Math.hypot(x - 562, z - -78) < 32) return 'BYE MOTORS · Panipat';
   if (Math.hypot(x - -24, z - 418) < 34) return 'ANDHIERA MOTORS · NH-44';
   if (Math.hypot(x - 562, z - 78) < 30) return 'SUPER BIKE Showroom · Panipat';
@@ -112,13 +164,9 @@ export function getDistrictName(x, z, activeRoomName = null) {
   if (x > 300 && x < 500 && z > 60 && z < 210) return 'Industrial Area, Panipat';
   if (z < -235 && x > -20 && x < 310) return 'Sector 11–12, Panipat';
   if (x < -170 && z < -170) return 'Babarpur Plains, North-West Panipat';
+  if (Math.abs(x - -120) < 42 && z > -397 && z < -313) return 'Karnal Road Toll Plaza · NH-44';
   if (z > 365 && x > -150 && x < 380) return 'Sewah NH-44 Corridor, Panipat';
 
-  for (const st of RAILWAY_STATIONS) {
-    if (Math.hypot(x - st.x, z - st.z) < 32) {
-      return st.name;
-    }
-  }
   if (z > 220 && z < 308 && Math.abs(x) < 198) return 'Panipat Airport';
   if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < 75) return 'Lakeshore, Panipat';
   if (Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + 18 && z > -100 && z < 360) return 'Yamuna Canal Ghat';

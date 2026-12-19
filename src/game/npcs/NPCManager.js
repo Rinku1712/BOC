@@ -308,6 +308,16 @@ export class NPCManager {
     for (let i = 0; i < 4; i++) this.addDistrictWalker(203, -34, 234, -9);
     for (let i = 0; i < 3; i++) this.addDistrictWalker(205, -135, 233, -135);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(205, -118, 233, -118);
+
+    // Karnal City pedestrians (Kunjpura Market, Mall Road, Karna Lake Park, Karnal Bus Stand)
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(-95, -953, 95, -953);
+    for (let i = 0; i < 2; i++) this.addDistrictWalker(-182, -1025, -182, -975);
+    for (let i = 0; i < 2; i++) this.addDistrictWalker(168, -1158, 202, -1158);
+
+    // Sonipat City pedestrians (Murthal Hub, Atlas Market, Subhash Chowk, Sonipat Bus Stand)
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(-60, 947, 155, 947);
+    for (let i = 0; i < 2; i++) this.addDistrictWalker(40, 825, 72, 825);
+    for (let i = 0; i < 2; i++) this.addDistrictWalker(-132, 1158, -104, 1158);
   }
 
   addMandiWalker(x0, x1, z, carry) {

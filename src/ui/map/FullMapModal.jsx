@@ -14,14 +14,14 @@ import { drawPanipatBaseMap } from '@/utils/mapRenderer';
 const LEGEND_ITEMS = [
   { color: '#ffffff', label: 'Arjun (Player)' },
   { color: '#facc15', label: 'Active Trains' },
-  { color: '#60a5fa', label: '4 Railway Stations' },
+  { color: '#60a5fa', label: '6 Railway Stations (PNP / KUN / SNP)' },
+  { color: '#1756b0', label: 'Highway Toll Plazas (3)' },
   { color: '#a855f7', label: 'UNITY ONE MORE / Malls' },
-  { color: '#e5a93c', label: 'PVR Cinema / Landmarks' },
-  { color: '#22c55e', label: 'Tau Devi Lal Park' },
+  { color: '#e5a93c', label: 'PVR / Murthal / Landmarks' },
+  { color: '#22c55e', label: 'Tau Devi Lal & Karna Lake Parks' },
   { color: '#10b981', label: 'Banks (CBI / PNB / PDFC)' },
-  { color: '#3b82f6', label: 'Sewah & City Bus Stands' },
-  { color: '#ef4444', label: 'Hospital' },
-  { color: '#38bdf8', label: 'Airport / Barsat Rd Shops' },
+  { color: '#3b82f6', label: 'Bus Stands (Panipat / Karnal / Sonipat)' },
+  { color: '#ef4444', label: 'Hospitals' },
   { color: '#ff7a2b', label: 'Navigation Waypoint' },
 ];
 
@@ -51,21 +51,31 @@ export function FullMapModal() {
 
     drawPanipatBaseMap(ctx, X, Z, mz, state.mmItems);
 
-    // City boundary & labels
+    // City boundaries & labels (Karnal, Panipat, Sonipat)
     ctx.save();
     ctx.setLineDash([10, 6]);
     ctx.strokeStyle = 'rgba(229, 169, 60, 0.5)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(X(-170), Z(-170), 410 * mz, 380 * mz);
+    ctx.strokeStyle = 'rgba(20, 184, 166, 0.55)';
+    ctx.strokeRect(X(-238), Z(-1225), 555 * mz, 425 * mz);
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+    ctx.strokeRect(X(-255), Z(790), 575 * mz, 435 * mz);
     ctx.setLineDash([]);
     ctx.fillStyle = '#e5a93c';
     ctx.font = '700 16px Oswald, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('PANIPAT', X(-165), Z(-176));
+    ctx.fillStyle = '#2dd4bf';
+    ctx.fillText('KARNAL', X(-230), Z(-1232));
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText('SONIPAT', X(-248), Z(782));
     ctx.fillStyle = '#6f7b8e';
     ctx.font = '500 11px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('NH-44 North', X(35), Z(-240));
+    ctx.fillText('NH-44 Karnal Highway', X(-120), Z(-530));
+    ctx.fillText('NH-44 Sonipat Highway', X(0), Z(585));
+    ctx.fillText('Eastern Haryana Expressway', X(305), Z(-480));
     ctx.fillText('Barsat Road', X(415), Z(-14));
     ctx.fillText('NH-44 Sewah', X(240), Z(450));
     ctx.fillText('Model Town East', X(405), Z(-110));
@@ -175,15 +185,19 @@ export function FullMapModal() {
   if (!isOpen) return null;
 
   const zoomBy = (factor) => {
-    viewRef.current.zoom = Math.max(0.45, Math.min(5, viewRef.current.zoom * factor));
+    viewRef.current.zoom = Math.max(0.22, Math.min(5, viewRef.current.zoom * factor));
     setZoomDisplay(Number(viewRef.current.zoom.toFixed(2)));
     drawMap();
   };
 
-  const recenter = () => {
-    viewRef.current.panX = state.player.x;
-    viewRef.current.panZ = state.player.z;
+  const panTo = (tx, tz) => {
+    viewRef.current.panX = tx;
+    viewRef.current.panZ = tz;
     drawMap();
+  };
+
+  const recenter = () => {
+    panTo(state.player.x, state.player.z);
   };
 
   return (
@@ -220,9 +234,18 @@ export function FullMapModal() {
       <header className="btc-map-topbar">
         <div>
           <span className="btc-brand-kicker">TACTICAL GPS · {state.locationName.toUpperCase()}</span>
-          <h2>PANIPAT CITY & RAIL NETWORK</h2>
+          <h2>HARYANA TRI-CITY · KARNAL · PANIPAT · SONIPAT</h2>
         </div>
         <div className="btc-map-controls">
+          <button type="button" className="btc-pill-btn" onClick={() => panTo(0, -1040)}>
+            Karnal
+          </button>
+          <button type="button" className="btc-pill-btn" onClick={() => panTo(0, 0)}>
+            Panipat
+          </button>
+          <button type="button" className="btc-pill-btn" onClick={() => panTo(0, 1040)}>
+            Sonipat
+          </button>
           <span className="btc-map-zoom-tag">{zoomDisplay.toFixed(1)}x</span>
           <button type="button" className="btc-pill-btn" onClick={() => zoomBy(1.25)} title="Zoom In">
             <ZoomIn size={15} />

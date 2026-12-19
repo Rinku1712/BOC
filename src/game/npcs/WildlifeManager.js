@@ -58,8 +58,19 @@ export class WildlifeManager {
     this.ambientPlane.rotation.y = Math.PI / 2;
     scene.add(this.ambientPlane);
 
-    // Village cows
-    for (let i = 0; i < 6; i++) {
+    // Village & regional cows (Panipat Old Village + Karnal & Sonipat rural outskirts, strictly distance-culled)
+    const cowSpots = [
+      [-195, 198],
+      [-186, 206],
+      [-177, 198],
+      [-168, 206],
+      [-235, -820],
+      [-220, -830],
+      [220, -815],
+      [-240, 880],
+      [215, 815],
+    ];
+    cowSpots.forEach(([hx, hz], i) => {
       const g = new THREE.Group();
       const h = makeMesh(new THREE.BoxGeometry(0.5, 0.5, 0.6), makeMat(0xe0c8b0), 0, 1.3, 1.1);
       g.add(makeMesh(new THREE.BoxGeometry(0.9, 0.8, 1.8), makeMat(i % 2 ? 0xf2efe8 : 0x3a2a22), 0, 1, 0), h);
@@ -71,12 +82,45 @@ export class WildlifeManager {
       ].forEach(([a, b]) =>
         g.add(makeMesh(new THREE.BoxGeometry(0.18, 0.7, 0.18), makeMat(0x444444), a * 0.32, 0.35, b * 0.65))
       );
-      const hx = -195 + i * 9;
-      const hz = 198 + (i % 3) * 8;
       g.position.set(hx, 0, hz);
       scene.add(g);
       this.cows.push({ g, h, hx, hz, tx: hx, tz: hz, w: this.rnd() * 5 });
-    }
+    });
+
+    // Authentic Indian street dogs across Panipat, Karnal & Sonipat streets
+    this.dogs = [];
+    const dogSpots = [
+      [-26, -32, 0xc9965b],
+      [62, -142, 0x7c5338],
+      [350, -14, 0xd8c3a5],
+      [-76, -948, 0xb8804a],
+      [182, -1156, 0x5c4033],
+      [-48, 928, 0xd6bfa3],
+      [62, 822, 0x8d5b3c],
+    ];
+    const dogLegGeo = new THREE.BoxGeometry(0.1, 0.32, 0.1);
+    const dogBodyGeo = new THREE.BoxGeometry(0.32, 0.32, 0.78);
+    const dogHeadGeo = new THREE.BoxGeometry(0.24, 0.24, 0.28);
+    dogSpots.forEach(([dx, dz, col]) => {
+      const dg = new THREE.Group();
+      const coatMat = makeMat(col);
+      dg.add(
+        makeMesh(dogBodyGeo, coatMat, 0, 0.42, 0, false),
+        makeMesh(dogHeadGeo, coatMat, 0, 0.6, 0.42, false),
+        makeMesh(new THREE.BoxGeometry(0.07, 0.07, 0.26), coatMat, 0, 0.62, -0.45, false)
+      );
+      [
+        [-0.1, 0.26],
+        [0.1, 0.26],
+        [-0.1, -0.26],
+        [0.1, -0.26],
+      ].forEach(([lx, lz]) => {
+        dg.add(makeMesh(dogLegGeo, coatMat, lx, 0.16, lz, false));
+      });
+      dg.position.set(dx, 0, dz);
+      scene.add(dg);
+      this.dogs.push({ g: dg, hx: dx, hz: dz, tx: dx, tz: dz, wait: this.rnd() * 4 });
+    });
   }
 
   setQualityProfile({ density = 1, cullDist = 180 } = {}) {
@@ -134,5 +178,31 @@ export class WildlifeManager {
       }
       c.h.rotation.x = d < 0.5 && !run ? 0.9 : 0;
     });
+
+    for (let di = 0; di < this.dogs.length; di++) {
+      const dObj = this.dogs[di];
+      const p = dObj.g.position;
+      const dSq = (p.x - playerX) ** 2 + (p.z - playerZ) ** 2;
+      dObj.g.visible = dSq <= cullSq;
+      if (!dObj.g.visible) continue;
+      dObj.wait -= dt;
+      if (Math.sqrt(dSq) < 5) {
+        dObj.tx = p.x + (p.x - playerX) * 0.9;
+        dObj.tz = p.z + (p.z - playerZ) * 0.9;
+      } else if (dObj.wait <= 0) {
+        dObj.wait = 2.5 + this.rnd() * 5;
+        dObj.tx = dObj.hx + (this.rnd() - 0.5) * 12;
+        dObj.tz = dObj.hz + (this.rnd() - 0.5) * 12;
+      }
+      const dx = dObj.tx - p.x;
+      const dz = dObj.tz - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.4) {
+        const sp = (Math.sqrt(dSq) < 5 ? 3.2 : 1.1) * dt;
+        p.x += (dx / dist) * sp;
+        p.z += (dz / dist) * sp;
+        dObj.g.rotation.y = Math.atan2(dx, dz);
+      }
+    }
   }
 }

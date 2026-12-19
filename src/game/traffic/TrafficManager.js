@@ -67,10 +67,14 @@ export class TrafficManager {
       });
     });
 
-    // Barsat Road (z = 0, x = 295..520, now clean & flat with no PVR flyover) & Sewah Highway (z = 460)
+    // Barsat Road (z = 0, x = 295..520) & Sewah Highway (z = 460) & Karnal + Sonipat inner streets
     [
       { z: 0, minX: 295, maxX: 520, count: 4, laneOffset: 3.6 },
       { z: 460, minX: -48, maxX: 355, count: 4, laneOffset: 3.2 },
+      { z: -960, minX: -110, maxX: 280, count: 3, laneOffset: 2.8 },
+      { z: -1040, minX: -110, maxX: 280, count: 3, laneOffset: 2.8 },
+      { z: 940, minX: -70, maxX: 280, count: 3, laneOffset: 2.8 },
+      { z: 1040, minX: -70, maxX: 280, count: 3, laneOffset: 2.8 },
     ].forEach((lane, li) => {
       [1, -1].forEach((dir) => {
         for (let k = 0; k < lane.count; k++) {
@@ -113,13 +117,17 @@ export class TrafficManager {
   }
 
   initKarnalTollTraffic() {
-    // Highway vehicles approaching & passing Karnal Road Toll Plaza (x=-120, z=-355)
-    // Lanes align cleanly with Toll Lane 2 (x=-123, Northbound -Z) and Toll Lane 3 (x=-117, Southbound +Z)
+    // Inter-city NH-44 highway vehicles traversing Panipat <-> Karnal (-120) and Panipat <-> Sonipat (0)
+    // and passing cleanly through all 3 Toll Plazas: (-120, -355), (-120, -685), and (0, 690)
     const specs = [
-      { type: 'suv', x: -123, z: -235, dir: -1, sp: 11.5 },
-      { type: 'truck', x: -123, z: -380, dir: -1, sp: 9.5 },
-      { type: 'sedan', x: -117, z: -415, dir: 1, sp: 11.0 },
-      { type: 'bus', x: -117, z: -290, dir: 1, sp: 9.0 },
+      { type: 'suv', x: -123, z: -235, dir: -1, sp: 12.5, minZ: -1020, maxZ: -196, tolls: [-355, -685] },
+      { type: 'truck', x: -123, z: -610, dir: -1, sp: 10.0, minZ: -1020, maxZ: -196, tolls: [-355, -685] },
+      { type: 'sedan', x: -117, z: -760, dir: 1, sp: 12.0, minZ: -1020, maxZ: -196, tolls: [-355, -685] },
+      { type: 'bus', x: -117, z: -310, dir: 1, sp: 9.5, minZ: -1020, maxZ: -196, tolls: [-355, -685] },
+      { type: 'truck', x: 3.0, z: 540, dir: 1, sp: 10.5, minZ: 468, maxZ: 1025, tolls: [690] },
+      { type: 'suv', x: 3.0, z: 790, dir: 1, sp: 12.0, minZ: 468, maxZ: 1025, tolls: [690] },
+      { type: 'sedan', x: -3.0, z: 910, dir: -1, sp: 12.0, minZ: 468, maxZ: 1025, tolls: [690] },
+      { type: 'bus', x: -3.0, z: 620, dir: -1, sp: 9.5, minZ: 468, maxZ: 1025, tolls: [690] },
     ];
     specs.forEach((spSpec, idx) => {
       const car = createCarMesh(
@@ -137,6 +145,9 @@ export class TrafficManager {
         dir: spSpec.dir,
         sp: spSpec.sp,
         v: spSpec.sp,
+        minZ: spSpec.minZ,
+        maxZ: spSpec.maxZ,
+        tolls: spSpec.tolls,
         boothPause: 0,
         active: false,
       });
@@ -144,12 +155,15 @@ export class TrafficManager {
   }
 
   getTollActiveVehicles() {
-    return this.tollCars.filter((tc) => tc.c.visible && Math.abs(tc.z - -355) < 13).map((tc) => ({
-      active: true,
-      x: tc.x,
-      z: tc.z,
-      mesh: tc.c,
-    }));
+    const tollZList = [-355, -685, 690];
+    return this.tollCars
+      .filter((tc) => tollZList.some((tz) => Math.abs(tc.z - tz) < 14))
+      .map((tc) => ({
+        active: true,
+        x: tc.x,
+        z: tc.z,
+        mesh: tc.c,
+      }));
   }
 
   initScheduledBuses() {
@@ -238,6 +252,53 @@ export class TrafficManager {
         ],
       });
     }
+
+    // Karnal City & Sonipat Inter-City Haryana Roadways Express Buses
+    [
+      {
+        bx: 185,
+        bz: -1160,
+        h: 0,
+        route: [
+          [185, -1160],
+          [185, -1145],
+          [295, -1145],
+          [295, -860],
+          [120, -860],
+        ],
+      },
+      {
+        bx: -118,
+        bz: 1164,
+        h: Math.PI,
+        route: [
+          [-118, 1164],
+          [-118, 1145],
+          [-80, 1145],
+          [-80, 1040],
+          [100, 1040],
+        ],
+      },
+    ].forEach((rb, idx) => {
+      const bus = createCarMesh('bus', rb.bx, rb.bz, rb.h, idx === 0 ? 0x0ea5e9 : 0xf2f2ee);
+      this.scene.add(bus);
+      this.buses.push({
+        c: bus,
+        i: 7 + idx,
+        bx: rb.bx,
+        bz: rb.bz,
+        isSewah: true,
+        route: rb.route,
+        k: 0,
+        s: 'dwell',
+        t: 5 + idx * 6,
+        dw: 14,
+        h: rb.h,
+        pax: [
+          this.npcManager.spawnStationPassenger(rb.bx - 1.5, rb.bz - 4, rb.bx - 1.0, rb.bz - 1.5, 0),
+        ],
+      });
+    });
   }
 
   findNearTrafficCar(x, z, y = 0) {
@@ -493,25 +554,31 @@ export class TrafficManager {
       f.c.visible = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2 <= cullSq;
     }
 
-    // Karnal Road highway traffic interacting with Karnal Road Toll Plaza (z=-355)
+    // Inter-City NH-44 highway traffic interacting with all 3 Toll Plazas (-355, -685, +690)
     for (let ti = 0; ti < this.tollCars.length; ti++) {
       const tc = this.tollCars[ti];
-      const distToll = (-355 - tc.z) * tc.dir;
       let tgtSp = tc.sp;
-      if (distToll > 2 && distToll < 12) {
-        if (tc.boothPause === 0) tc.boothPause = 0.7;
-        if (tc.boothPause > 0) {
-          tc.boothPause = Math.max(-1, tc.boothPause - dt);
-          if (tc.boothPause <= 0) tc.boothPause = -1;
-          tgtSp = 0;
+      let approachingAny = false;
+      for (let pi = 0; pi < tc.tolls.length; pi++) {
+        const distToll = (tc.tolls[pi] - tc.z) * tc.dir;
+        if (distToll > 2 && distToll < 12) {
+          approachingAny = true;
+          if (tc.boothPause === 0) tc.boothPause = 0.7;
+          if (tc.boothPause > 0) {
+            tc.boothPause = Math.max(-1, tc.boothPause - dt);
+            if (tc.boothPause <= 0) tc.boothPause = -1;
+            tgtSp = 0;
+          }
+          break;
         }
-      } else if (distToll <= -4) {
+      }
+      if (!approachingAny && tc.boothPause < 0) {
         tc.boothPause = 0;
       }
       tc.v += (tgtSp - tc.v) * Math.min(1, dt * 3.2);
       tc.z += tc.dir * tc.v * dt;
-      if (tc.z < -435) tc.z = -196;
-      if (tc.z > -196) tc.z = -435;
+      if (tc.z < tc.minZ) tc.z = tc.maxZ;
+      if (tc.z > tc.maxZ) tc.z = tc.minZ;
       tc.c.position.set(tc.x, 0, tc.z);
       tc.c.visible = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2 <= cullSq;
     }

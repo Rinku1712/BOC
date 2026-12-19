@@ -2,11 +2,21 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createInitialPlayerState, normalizePlayerState } from '@/game/core/GameState';
 import { CollisionSystem, PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { SaveSystem } from '@/game/systems/SaveSystem';
-import { MANDI_CENTER, RAILWAY_CROSSINGS, RAILWAY_STATIONS } from '@/constants/gameConstants';
+import {
+  ALL_RAILWAY_CROSSINGS,
+  ALL_RAILWAY_STATIONS,
+  MANDI_CENTER,
+  RAILWAY_CROSSINGS,
+  RAILWAY_STATIONS,
+  WORLD_BOUNDS,
+} from '@/constants/gameConstants';
 import { getDistrictName, MAP_POIS, ROOM_LOCATIONS } from '@/constants/worldLocations';
 import { loadSettings, saveSettings } from '@/game/core/GameConfig';
 import { MissionManager } from '@/game/missions/MissionManager';
-import { createLoopTrackSpec, RailwayNetwork } from '@/game/traffic/RailwayNetwork';
+import { createLoopTrackSpec, createRegionalTrackSpec, RailwayNetwork } from '@/game/traffic/RailwayNetwork';
+import { RailwaySystem } from '@/game/traffic/RailwaySystem';
+import { buildRegionalCities, REGIONAL_ROAD_SEGMENTS } from '@/game/world/buildings/RegionalCitiesBuilder';
+import { createAllTollPlazas, createKarnalTollPlaza, getTollFeeForVehicle, KARNAL_TOLL_POS } from '@/game/world/landmarks/TollPlazaBuilder';
 import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
 import { VehicleManager } from '@/game/vehicles/VehicleManager';
 import { SHOWROOM_CATALOG } from '@/game/data/vehicles/showroomCatalog';
@@ -20,7 +30,6 @@ import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
 import { createSignTexture } from '@/utils/proceduralTextures';
 import { createPersonRig, NPCManager } from '@/game/npcs/NPCManager';
 import { buildExpandedLandmarks } from '@/game/world/landmarks/ExpandedLandmarksBuilder';
-import { createKarnalTollPlaza, getTollFeeForVehicle, KARNAL_TOLL_POS } from '@/game/world/landmarks/TollPlazaBuilder';
 import { buildCityDistrictAndAirport } from '@/game/world/buildings/CityDistrictBuilder';
 import { TrafficManager } from '@/game/traffic/TrafficManager';
 import { TrafficSignals } from '@/game/traffic/TrafficSignals';
@@ -326,15 +335,15 @@ describe('Game Core Systems', () => {
       rooms: [],
       pointLights: [],
       callbacks: {
-        addSeat: () => {},
-        openAtm: () => {},
-        openFood: () => {},
-        openWardrobe: () => {},
-        openCustomShop: () => {},
-        openCinemaTicket: () => {},
-        watchCinema: () => {},
-        onParkExercise: () => {},
-        toast: () => {},
+        addSeat: () => { },
+        openAtm: () => { },
+        openFood: () => { },
+        openWardrobe: () => { },
+        openCustomShop: () => { },
+        openCinemaTicket: () => { },
+        watchCinema: () => { },
+        onParkExercise: () => { },
+        toast: () => { },
       },
     });
     expect(inter.doors.some((d) => d.n === 'SEWAH BUS STAND')).toBe(true);
@@ -772,7 +781,7 @@ describe('Game Core Systems', () => {
     const player = createInitialPlayerState();
     player.money = 500;
     const audio = new AudioSystem();
-    const paid = toll.tryPayToll(car, player, () => {}, audio);
+    const paid = toll.tryPayToll(car, player, () => { }, audio);
     expect(paid).toBe(true);
     expect(player.money).toBe(460);
 
@@ -781,5 +790,115 @@ describe('Game Core Systems', () => {
     expect(toll.lanes[1].col.h).toBe(-1);
     car.position.set(-123, 0, -355);
     expect(cs.resolveVehicle(car)).toBe(false);
+  });
+
+  it('builds playable connected Karnal and Sonipat cities with LOD visibility culling and zero road/platform overlaps', () => {
+    expect(WORLD_BOUNDS).toBeGreaterThanOrEqual(1500);
+    expect(getDistrictName(15, -960)).toBe('Kunjpura Market, Karnal');
+    expect(getDistrictName(-205, -1000)).toBe('Karna Lake & Park, Karnal');
+    expect(getDistrictName(56, 815)).toBe('Murthal Dhaba Hub · Sonipat NH-44');
+    expect(getDistrictName(15, 940)).toBe('Atlas Market, Sonipat');
+    expect(getDistrictName(0, -1104)).toBe('Karnal Railway Station');
+    expect(getDistrictName(0, 1104)).toBe('Sonipat Railway Station');
+    expect(getDistrictName(-120, -685)).toBe('Karnal NH-44 Entrance Toll Plaza');
+    expect(getDistrictName(0, 690)).toBe('Sonipat NH-44 Entrance Toll Plaza');
+
+    // Connected inter-city highways & zero vegetation on any city road or rail corridor
+    expect(isPointOnPanipatRoad(-120, -650, 0)).toBe(true); // Panipat <-> Karnal NH-44
+    expect(isPointOnPanipatRoad(0, 650, 0)).toBe(true); // Panipat <-> Sonipat NH-44
+    expect(isPointOnPanipatRoad(295, -550, 0)).toBe(true); // Karnal <-> Panipat Eastern Expressway
+    expect(isPointOnPanipatRoad(295, 700, 0)).toBe(true); // Panipat <-> Sonipat Eastern Expressway
+    expect(isBlockedForVegetation(-120, -685)).toBe(true);
+    expect(isBlockedForVegetation(0, 690)).toBe(true);
+    expect(isBlockedForVegetation(0, -1104)).toBe(true);
+    expect(isBlockedForVegetation(0, 1104)).toBe(true);
+
+    // Zero regional road segments slice through Karnal Station or Sonipat Station platform envelopes
+    REGIONAL_ROAD_SEGMENTS.forEach((r) => {
+      const hitsKarnalPlat = Math.min(r.x0, r.x1) < 28 && Math.max(r.x0, r.x1) > -28 && Math.min(r.z0, r.z1) < -1094 && Math.max(r.z0, r.z1) > -1114;
+      const hitsSonipatPlat = Math.min(r.x0, r.x1) < 28 && Math.max(r.x0, r.x1) > -28 && Math.min(r.z0, r.z1) < 1114 && Math.max(r.z0, r.z1) > 1094;
+      expect(hitsKarnalPlat).toBe(false);
+      expect(hitsSonipatPlat).toBe(false);
+    });
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const is = new InteractionSystem();
+    const nm = new NPCManager(scene);
+    const noop = () => { };
+    const env = buildEnvironment(scene, cs);
+    const regional = buildRegionalCities({
+      scene,
+      collisionSystem: cs,
+      interactionSystem: is,
+      npcManager: nm,
+      pbr: env.pbr,
+      materials: env.materials,
+      callbacks: { addSeat: noop, openHospital: noop, openAtm: noop, openFood: noop, onRefuel: noop, toast: noop },
+    });
+
+    // City LOD visibility switches cleanly so remote cities cost 0 GPU draw calls in Panipat
+    regional.updateVisibility(0);
+    expect(regional.karnalGroup.visible).toBe(false);
+    expect(regional.sonipatGroup.visible).toBe(false);
+    regional.updateVisibility(-1040);
+    expect(regional.karnalGroup.visible).toBe(true);
+    expect(regional.sonipatGroup.visible).toBe(false);
+    regional.updateVisibility(1040);
+    expect(regional.karnalGroup.visible).toBe(false);
+    expect(regional.sonipatGroup.visible).toBe(true);
+  });
+
+  it('connects Karnal & Sonipat railway stations to the Panipat rail network with active express trains and all 3 highway toll plazas', () => {
+    expect(ALL_RAILWAY_STATIONS.length).toBe(6);
+    expect(ALL_RAILWAY_CROSSINGS.length).toBeGreaterThanOrEqual(15);
+
+    const regInner = createRegionalTrackSpec(0);
+    expect(regInner.stationStops.map((s) => s.id)).toEqual(['karnal', 'sonipat', 'west']);
+    const pStart = regInner.sampleClockwise(0);
+    const pEnd = regInner.sampleClockwise(regInner.totalLength);
+    expect(Math.hypot(pStart.x - pEnd.x, pStart.z - pEnd.z)).toBeLessThan(0.01);
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const audio = new AudioSystem();
+    const railSys = new RailwaySystem(scene, cs, nm, audio);
+    expect(railSys.trains.length).toBe(6); // 4 Panipat loop + 2 Regional Karnal-Panipat-Sonipat Express
+
+    // Both Karnal & Sonipat stations block cars from platforms while keeping pedestrian walkways/FOB accessible
+    const kBus = createCarMesh('bus', 0, -1104, 0);
+    expect(cs.resolveVehicle(kBus)).toBe(true);
+    const sBus = createCarMesh('bus', 0, 1104, Math.PI);
+    expect(cs.resolveVehicle(sBus)).toBe(true);
+    expect(cs.getGroundY(0, -1113.5, 1.0)).toBe(1.0); // Karnal PF1
+    expect(cs.getGroundY(0, 1113.5, 1.0)).toBe(1.0); // Sonipat PF1
+
+    // All 3 highway toll plazas (-355, -685 Karnal Entrance, +690 Sonipat Entrance) block closed & lift on payment
+    const tollBundle = createAllTollPlazas({ scene, collisionSystem: cs, npcManager: nm });
+    expect(tollBundle.plazas.length).toBe(3);
+
+    const player = createInitialPlayerState();
+    player.money = 1000;
+
+    // Test Karnal Entrance Toll (-120, -685)
+    const carK = createCarMesh('sedan', -123, -685, Math.PI);
+    expect(cs.resolveVehicle(carK)).toBe(true);
+    carK.position.set(-123, 0, -680);
+    expect(tollBundle.tryPayToll(carK, player, () => { }, audio)).toBe(true);
+    expect(player.money).toBe(960);
+    for (let i = 0; i < 20; i++) tollBundle.update(0.1, { drivingCar: carK });
+    carK.position.set(-123, 0, -685);
+    expect(cs.resolveVehicle(carK)).toBe(false);
+
+    // Test Sonipat Entrance Toll (0, +690)
+    const carS = createCarMesh('suv', 3, 690, 0);
+    expect(cs.resolveVehicle(carS)).toBe(true);
+    carS.position.set(3, 0, 684);
+    expect(tollBundle.tryPayToll(carS, player, () => { }, audio)).toBe(true);
+    expect(player.money).toBe(920);
+    for (let i = 0; i < 20; i++) tollBundle.update(0.1, { drivingCar: carS });
+    carS.position.set(3, 0, 690);
+    expect(cs.resolveVehicle(carS)).toBe(false);
   });
 });

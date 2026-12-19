@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAILWAY_STATIONS } from '@/constants/gameConstants';
+import { ALL_RAILWAY_STATIONS } from '@/constants/gameConstants';
 import { RailwayNetwork } from './RailwayNetwork';
 import { createSignTexture } from '@/utils/proceduralTextures';
 
@@ -66,6 +66,28 @@ const TRAIN_DEFS = [
     coachColor: 0x264470,
     stripeColor: 0xf2efe8,
     maxSpeed: 24,
+  },
+  {
+    id: 'kalka_karnal_exp',
+    name: 'Kalka–Karnal–Sonipat Shatabdi',
+    trackIndex: 2,
+    dir: 1,
+    startFrac: 0.08,
+    locoColor: 0x0f766e,
+    coachColor: 0xe2e8f0,
+    stripeColor: 0xf59e0b,
+    maxSpeed: 36,
+  },
+  {
+    id: 'delhi_sonipat_intercity',
+    name: 'Delhi–Sonipat–Karnal Intercity',
+    trackIndex: 3,
+    dir: -1,
+    startFrac: 0.58,
+    locoColor: 0x9a3412,
+    coachColor: 0x1e3a8a,
+    stripeColor: 0xfef08a,
+    maxSpeed: 36,
   },
 ];
 
@@ -229,18 +251,21 @@ export class RailwaySystem {
   }
 
   getBlockIndex(track, dist) {
+    const numBlocks = track.isRegional ? 16 : 8;
     const norm = ((dist % track.totalLength) + track.totalLength) % track.totalLength;
-    return Math.floor((norm / track.totalLength) * 8) % 8;
+    return Math.floor((norm / track.totalLength) * numBlocks) % numBlocks;
   }
 
   updateSignals() {
     this.network.tracks.forEach((track, ti) => {
+      const sigList = this.network.signals[ti];
+      const numBlocks = sigList.length || 8;
       const trackTrains = this.trains.filter((t) => t.trackIndex === ti);
       const occupiedBlocks = new Set(trackTrains.map((t) => this.getBlockIndex(track, t.d)));
       const dir = trackTrains[0]?.dir || 1;
 
-      this.network.signals[ti].forEach((sig) => {
-        const nextBlock = (sig.blockIndex + dir + 8) % 8;
+      sigList.forEach((sig) => {
+        const nextBlock = (sig.blockIndex + dir + numBlocks) % numBlocks;
         const isRed = occupiedBlocks.has(sig.blockIndex);
         const isYellow = !isRed && occupiedBlocks.has(nextBlock);
         const isGreen = !isRed && !isYellow;
@@ -315,11 +340,17 @@ export class RailwaySystem {
 
     this.updateSignals();
 
-    // Update platform passengers boarding / alighting at each station
-    RAILWAY_STATIONS.forEach((st) => {
+    // Update platform passengers boarding / alighting at each station (Panipat + Karnal + Sonipat)
+    ALL_RAILWAY_STATIONS.forEach((st) => {
       const paxList = this.network.stationPassengers[st.id] || [];
-      const innerStopped = this.trains.find((t) => t.trackIndex === 0 && t.dwellStationId === st.id);
-      const outerStopped = this.trains.find((t) => t.trackIndex === 1 && t.dwellStationId === st.id);
+      const t0 = st.id === 'karnal' || st.id === 'sonipat' ? 2 : 0;
+      const t1 = st.id === 'karnal' || st.id === 'sonipat' ? 3 : 1;
+      const innerStopped = this.trains.find(
+        (t) => (t.trackIndex === t0 || (st.id === 'west' && t.trackIndex === 2)) && t.dwellStationId === st.id
+      );
+      const outerStopped = this.trains.find(
+        (t) => (t.trackIndex === t1 || (st.id === 'west' && t.trackIndex === 3)) && t.dwellStationId === st.id
+      );
 
       paxList.forEach((p) => {
         const stoppedTrain = p.trackIndex === 0 ? innerStopped : outerStopped;
@@ -396,7 +427,7 @@ export class RailwaySystem {
   getRailwayTelemetry(playerX, playerZ) {
     let nearestStation = null;
     let minStDist = Infinity;
-    for (const st of RAILWAY_STATIONS) {
+    for (const st of ALL_RAILWAY_STATIONS) {
       const d = Math.hypot(playerX - st.x, playerZ - st.z);
       if (d < minStDist) {
         minStDist = d;
@@ -408,7 +439,7 @@ export class RailwaySystem {
     if (nearestStation && minStDist < 85) {
       const getEtaForTrack = (ti) => {
         const track = this.network.tracks[ti];
-        const stop = track.stationStops.find((s) => s.id === nearestStation.id);
+        const stop = track?.stationStops?.find((s) => s.id === nearestStation.id);
         if (!stop) return null;
         let bestEta = Infinity;
         let atPlatform = false;
@@ -432,12 +463,13 @@ export class RailwaySystem {
         return { etaSec: bestEta === Infinity ? null : bestEta, atPlatform, trainName };
       };
 
+      const isRegionalStn = nearestStation.id === 'karnal' || nearestStation.id === 'sonipat';
       stationInfo = {
         name: nearestStation.name,
         code: nearestStation.code,
         distance: Math.round(minStDist),
-        inner: getEtaForTrack(0),
-        outer: getEtaForTrack(1),
+        inner: getEtaForTrack(isRegionalStn ? 2 : 0),
+        outer: getEtaForTrack(isRegionalStn ? 3 : 1),
       };
     }
 

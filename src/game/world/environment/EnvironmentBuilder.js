@@ -4,6 +4,7 @@ import { LANDMARKS, ORB_SPOTS, ROOM_LOCATIONS, riverCenterX, riverHalfWidth } fr
 import { PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { createSeededRandom } from '@/utils/math';
 import { createPBRTextures, createSignTexture } from '@/utils/proceduralTextures';
+import { isBlockedRegionalVegetation, REGIONAL_ROAD_SEGMENTS } from '@/game/world/buildings/RegionalCitiesBuilder';
 
 const MAT_CACHE = new Map();
 const makeMat = (c, opts = {}) => {
@@ -99,6 +100,14 @@ export function isPointOnPanipatRoad(x, z, clearance = 4.5) {
     const maxZ = Math.max(s.z0, s.z1) + s.hw + clearance;
     if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) return true;
   }
+  for (let i = 0; i < REGIONAL_ROAD_SEGMENTS.length; i++) {
+    const s = REGIONAL_ROAD_SEGMENTS[i];
+    const minX = Math.min(s.x0, s.x1) - s.hw - clearance;
+    const maxX = Math.max(s.x0, s.x1) + s.hw + clearance;
+    const minZ = Math.min(s.z0, s.z1) - s.hw - clearance;
+    const maxZ = Math.max(s.z0, s.z1) + s.hw + clearance;
+    if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) return true;
+  }
   return false;
 }
 
@@ -152,6 +161,7 @@ export function isBlockedForVegetation(x, z) {
   if (Math.abs(x - -120) < 22 && z < -280 && z > -452) return true; // Karnal Road Toll Plaza flared apron & NH-44 lane approaches
   if (Math.hypot(x - -320, z - -225) < 52) return true; // Babarpur village & Johad pond
   if (x > -235 && x < -145 && z > 152 && z < 238) return true; // Old Village & farms
+  if (isBlockedRegionalVegetation(x, z)) return true; // Karnal, Sonipat & Regional Rail/Toll aprons
   return false;
 }
 
@@ -159,10 +169,11 @@ export function buildEnvironment(scene, collisionSystem) {
   const rnd = createSeededRandom(7);
   const mmItems = [];
   const pbr = createPBRTextures();
+  if (pbr.grassMap?.repeat) pbr.grassMap.repeat.set(95, 95);
 
-  // Expanded PBR Ground (1420x1420)
+  // Expanded Haryana Plains PBR Ground (3100x3100 covering Karnal, Panipat & Sonipat seamlessly)
   const ground = makeMesh(
-    new THREE.PlaneGeometry(1420, 1420),
+    new THREE.PlaneGeometry(3100, 3100),
     new THREE.MeshStandardMaterial({ map: pbr.grassMap, roughness: 0.96, metalness: 0.02 }),
     0,
     0,
@@ -942,5 +953,6 @@ export function buildEnvironment(scene, collisionSystem) {
     markObjs,
     treeMeshes: { trunks, leaves, totalTrees: tc, positions: treePositions },
     materials: { windowMat, lampMat, roadMat },
+    pbr,
   };
 }

@@ -5,7 +5,8 @@ import { buildCityDistrictAndAirport } from './buildings/CityDistrictBuilder';
 import { buildInteriors } from './interiors/InteriorsBuilder';
 import { buildExpandedLandmarks } from './landmarks/ExpandedLandmarksBuilder';
 import { buildDealerships } from './landmarks/DealershipBuilder';
-import { createKarnalTollPlaza } from './landmarks/TollPlazaBuilder';
+import { createAllTollPlazas } from './landmarks/TollPlazaBuilder';
+import { buildRegionalCities } from './buildings/RegionalCitiesBuilder';
 
 export class WorldManager {
   constructor(opts) {
@@ -72,10 +73,19 @@ export class WorldManager {
       pointLights: this.interiors.pointLights,
       callbacks,
     });
-    this.tollPlaza = createKarnalTollPlaza({
+    this.tollPlaza = createAllTollPlazas({
       scene,
       collisionSystem,
       npcManager,
+    });
+    this.regional = buildRegionalCities({
+      scene,
+      collisionSystem,
+      interactionSystem,
+      npcManager,
+      pbr: this.env?.pbr || {},
+      materials: this.env?.materials || {},
+      callbacks,
     });
   }
 
@@ -292,6 +302,7 @@ export class WorldManager {
     }
 
     this.tollPlaza?.update(dt, { drivingCar, aiVehicles: tollVehicles });
+    this.regional?.updateVisibility(player.z);
 
     this.drawCinemaScreen(false, toast, player.x, player.z);
   }

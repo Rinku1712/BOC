@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import {
+  ALL_RAILWAY_CROSSINGS,
+  ALL_RAILWAY_STATIONS,
   RAIL_LOOP,
   RAILWAY_CROSSINGS,
   RAILWAY_STATIONS,
+  REGIONAL_RAIL_LOOP,
+  REGIONAL_RAIL_STATIONS,
 } from '@/constants/gameConstants';
 import { createCanvasTexture, createPBRTextures, createSignTexture } from '@/utils/proceduralTextures';
 
@@ -30,20 +34,26 @@ const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true) => {
  *   0 = Inner track (R = 36), Clockwise
  *   1 = Outer track (R = 44), Counter-Clockwise
  */
-export function createLoopTrackSpec(trackIndex) {
-  const off = trackIndex * RAIL_LOOP.trackOffset;
-  const r = RAIL_LOOP.innerRadius + off;
+export function createLoopTrackSpec(
+  trackIndex,
+  loopCfg = RAIL_LOOP,
+  stationList = RAILWAY_STATIONS,
+  isRegional = false
+) {
+  const localIndex = isRegional ? trackIndex % 2 : trackIndex;
+  const off = localIndex * loopCfg.trackOffset;
+  const r = loopCfg.innerRadius + off;
 
-  const wx = RAIL_LOOP.westX - off;
-  const ex = RAIL_LOOP.eastX + off;
-  const nz = RAIL_LOOP.northZ - off;
-  const sz = RAIL_LOOP.southZ + off;
+  const wx = loopCfg.westX - off;
+  const ex = loopCfg.eastX + off;
+  const nz = loopCfg.northZ - off;
+  const sz = loopCfg.southZ + off;
 
   // Inner corner centers remain identical so inner & outer tracks stay concentric
-  const cNW = { x: RAIL_LOOP.westX + RAIL_LOOP.innerRadius, z: RAIL_LOOP.northZ + RAIL_LOOP.innerRadius };
-  const cNE = { x: RAIL_LOOP.eastX - RAIL_LOOP.innerRadius, z: RAIL_LOOP.northZ + RAIL_LOOP.innerRadius };
-  const cSE = { x: RAIL_LOOP.eastX - RAIL_LOOP.innerRadius, z: RAIL_LOOP.southZ - RAIL_LOOP.innerRadius };
-  const cSW = { x: RAIL_LOOP.westX + RAIL_LOOP.innerRadius, z: RAIL_LOOP.southZ - RAIL_LOOP.innerRadius };
+  const cNW = { x: loopCfg.westX + loopCfg.innerRadius, z: loopCfg.northZ + loopCfg.innerRadius };
+  const cNE = { x: loopCfg.eastX - loopCfg.innerRadius, z: loopCfg.northZ + loopCfg.innerRadius };
+  const cSE = { x: loopCfg.eastX - loopCfg.innerRadius, z: loopCfg.southZ - loopCfg.innerRadius };
+  const cSW = { x: loopCfg.westX + loopCfg.innerRadius, z: loopCfg.southZ - loopCfg.innerRadius };
 
   const northLen = cNE.x - cNW.x;
   const eastLen = cSE.z - cNE.z;
@@ -93,10 +103,11 @@ export function createLoopTrackSpec(trackIndex) {
   };
 
   // Find clockwise distance along track for each station
-  const stationStops = RAILWAY_STATIONS.map((st) => {
+  const stationStops = stationList.map((st) => {
     let bestD = 0;
     let bestDist = Infinity;
-    for (let d = 0; d < totalLength; d += 2) {
+    const step = isRegional ? 6 : 2;
+    for (let d = 0; d < totalLength; d += step) {
       const p = sampleClockwise(d);
       const dist = Math.hypot(p.x - st.x, p.z - st.z);
       if (dist < bestDist) {
@@ -104,8 +115,8 @@ export function createLoopTrackSpec(trackIndex) {
         bestD = d;
       }
     }
-    // Refine within +-2m
-    for (let d = bestD - 2; d <= bestD + 2; d += 0.25) {
+    // Refine within +-step
+    for (let d = bestD - step; d <= bestD + step; d += 0.25) {
       const p = sampleClockwise(d);
       const dist = Math.hypot(p.x - st.x, p.z - st.z);
       if (dist < bestDist) {
@@ -118,12 +129,19 @@ export function createLoopTrackSpec(trackIndex) {
 
   return {
     trackIndex,
+    isRegional,
     totalLength,
     segments,
     sampleClockwise,
     stationStops,
     bounds: { wx, ex, nz, sz, r },
   };
+}
+
+export function createRegionalTrackSpec(subIndex = 0) {
+  const westStop = RAILWAY_STATIONS.find((s) => s.id === 'west');
+  const regStations = westStop ? [...REGIONAL_RAIL_STATIONS, westStop] : REGIONAL_RAIL_STATIONS;
+  return createLoopTrackSpec(2 + subIndex, REGIONAL_RAIL_LOOP, regStations, true);
 }
 
 export function buildRibbonAlongLoop(spec, halfWidth, y, mat, step = 4) {
@@ -161,8 +179,13 @@ export class RailwayNetwork {
     this.npcManager = npcManager;
     this.pbr = createPBRTextures();
 
-    this.tracks = [createLoopTrackSpec(0), createLoopTrackSpec(1)];
-    this.signals = [[], []]; // 8 block signals per track
+    this.tracks = [
+      createLoopTrackSpec(0),
+      createLoopTrackSpec(1),
+      createRegionalTrackSpec(0),
+      createRegionalTrackSpec(1),
+    ];
+    this.signals = [[], [], [], []];
     this.crossings = [];
     this.stationPassengers = {};
 
@@ -175,41 +198,44 @@ export class RailwayNetwork {
 
   buildTrackGuardColliders() {
     // Prevent cars/bikes/buses/trucks from driving off-road over raw railway tracks outside crossings
-    const sampleStep = 10;
-    const outerSpec = this.tracks[1];
-    for (let d = 0; d < outerSpec.totalLength; d += sampleStep) {
-      const p = outerSpec.sampleClockwise(d);
-      const nearCrossing = RAILWAY_CROSSINGS.some(
-        (cr) => Math.hypot(p.x - cr.x, p.z - cr.z) < 12.5
-      );
-      if (nearCrossing) continue;
-      const nearStation = RAILWAY_STATIONS.some((st) => {
-        const dx = Math.abs(p.x - st.x);
-        const dz = Math.abs(p.z - st.z);
-        return st.orientation === 'horizontal' ? dx < 31 && dz < 16 : dz < 31 && dx < 16;
-      });
-      if (nearStation) continue;
-      // Offset halfway between inner & outer track (4m from outer track center toward center loop)
-      const nx = Math.cos(p.heading);
-      const nz = -Math.sin(p.heading);
-      this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 3.5, { vehicleOnly: true });
-    }
+    [1, 3].forEach((ti) => {
+      const outerSpec = this.tracks[ti];
+      const sampleStep = outerSpec.isRegional ? 14 : 10;
+      for (let d = 0; d < outerSpec.totalLength; d += sampleStep) {
+        const p = outerSpec.sampleClockwise(d);
+        if (outerSpec.isRegional && p.x < -130 && p.z > -195 && p.z < 325) continue;
+        const nearCrossing = ALL_RAILWAY_CROSSINGS.some(
+          (cr) => Math.hypot(p.x - cr.x, p.z - cr.z) < 13.5
+        );
+        if (nearCrossing) continue;
+        const nearStation = ALL_RAILWAY_STATIONS.some((st) => {
+          const dx = Math.abs(p.x - st.x);
+          const dz = Math.abs(p.z - st.z);
+          return st.orientation === 'horizontal' ? dx < 31 && dz < 16 : dz < 31 && dx < 16;
+        });
+        if (nearStation) continue;
+        const nx = Math.cos(p.heading);
+        const nz = -Math.sin(p.heading);
+        this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 3.5, { vehicleOnly: true });
+      }
+    });
   }
 
   buildTrackGeometry(spec) {
-    // Ballast foundation
+    const isReg = !!spec.isRegional;
+    // Ballast foundation (regional sits 2mm beneath overlapping west tangent segment to prevent Z-fighting)
     const ballastMat = new THREE.MeshStandardMaterial({
       map: this.pbr.ballastMap,
       roughness: 0.95,
       metalness: 0.05,
       side: THREE.DoubleSide,
     });
-    this.scene.add(buildRibbonAlongLoop(spec, 2.3, 0.05, ballastMat, 4));
+    this.scene.add(buildRibbonAlongLoop(spec, 2.3, isReg ? 0.046 : 0.05, ballastMat, isReg ? 12 : 4));
 
     // Left & Right Steel Rails
     const railMat = makeMat(0x9aa3ae, { metalness: 0.8, roughness: 0.3 });
     [-0.78, 0.78].forEach((offset) => {
-      const count = Math.ceil(spec.totalLength / 4);
+      const count = Math.ceil(spec.totalLength / (isReg ? 12 : 4));
       const pos = [];
       const idx = [];
       for (let i = 0; i <= count; i++) {
@@ -219,8 +245,9 @@ export class RailwayNetwork {
         const nz = -Math.sin(p.heading);
         const cx = p.x + nx * offset;
         const cz = p.z + nz * offset;
-        pos.push(cx - nx * 0.07, 0.22, cz - nz * 0.07);
-        pos.push(cx + nx * 0.07, 0.22, cz + nz * 0.07);
+        const yRail = isReg && cx < -130 && cz > -182 && cz < 312 ? 0.214 : 0.22;
+        pos.push(cx - nx * 0.07, yRail, cz - nz * 0.07);
+        pos.push(cx + nx * 0.07, yRail, cz + nz * 0.07);
         if (i < count) {
           const k = i * 2;
           idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
@@ -233,36 +260,41 @@ export class RailwayNetwork {
       this.scene.add(new THREE.Mesh(g, railMat));
     });
 
-    // Instanced Sleepers every 1.1m around loop
-    const sleeperCount = Math.floor(spec.totalLength / 1.1);
+    // Instanced Sleepers (skipping Panipat west overlapping stretch on regional loop)
+    const sleeperStep = isReg ? 2.2 : 1.1;
+    const rawCount = Math.floor(spec.totalLength / sleeperStep);
     const sleepers = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(2.4, 0.1, 0.34),
+      new THREE.BoxGeometry(2.4, 0.1, isReg ? 0.45 : 0.34),
       makeMat(0x4a3b2c, { roughness: 0.9 }),
-      sleeperCount
+      rawCount
     );
     const dm = new THREE.Object3D();
-    for (let i = 0; i < sleeperCount; i++) {
-      const p = spec.sampleClockwise(i * 1.1);
+    let sc = 0;
+    for (let i = 0; i < rawCount; i++) {
+      const p = spec.sampleClockwise(i * sleeperStep);
+      if (isReg && p.x < -130 && p.z > -182 && p.z < 312) continue;
       dm.position.set(p.x, 0.13, p.z);
       dm.rotation.set(0, p.heading, 0);
       dm.scale.setScalar(1);
       dm.updateMatrix();
-      sleepers.setMatrixAt(i, dm.matrix);
+      sleepers.setMatrixAt(sc++, dm.matrix);
     }
+    sleepers.count = sc;
     this.scene.add(sleepers);
   }
 
   buildSignals() {
-    const BLOCKS = 8;
     this.tracks.forEach((spec, ti) => {
+      const BLOCKS = spec.isRegional ? 16 : 8;
       const blockLen = spec.totalLength / BLOCKS;
       for (let b = 0; b < BLOCKS; b++) {
         const d = b * blockLen;
         const p = spec.sampleClockwise(d);
         const nx = Math.cos(p.heading);
         const nz = -Math.sin(p.heading);
-        const sx = p.x + nx * (ti === 0 ? -2.6 : 2.6);
-        const sz = p.z + nz * (ti === 0 ? -2.6 : 2.6);
+        const localTi = ti % 2;
+        const sx = p.x + nx * (localTi === 0 ? -2.6 : 2.6);
+        const sz = p.z + nz * (localTi === 0 ? -2.6 : 2.6);
 
         this.scene.add(
           makeMesh(new THREE.CylinderGeometry(0.1, 0.12, 4.6, 6), makeMat(0x2a2f38), sx, 2.3, sz, false),
@@ -314,7 +346,7 @@ export class RailwayNetwork {
   }
 
   buildCrossings() {
-    RAILWAY_CROSSINGS.forEach((cr) => {
+    ALL_RAILWAY_CROSSINGS.forEach((cr) => {
       const gates = [];
       if (cr.axis === 'ns') {
         // Road runs E-W across N-S tracks
@@ -345,7 +377,7 @@ export class RailwayNetwork {
   }
 
   buildStations() {
-    RAILWAY_STATIONS.forEach((st) => {
+    ALL_RAILWAY_STATIONS.forEach((st) => {
       this.buildSingleStation(st);
     });
   }
@@ -356,7 +388,7 @@ export class RailwayNetwork {
     group.position.set(st.x, 0, st.z);
     if (!isH) {
       group.rotation.y = st.id === 'west' ? Math.PI / 2 : -Math.PI / 2;
-    } else if (st.id === 'south') {
+    } else if (st.id === 'south' || st.id === 'sonipat') {
       group.rotation.y = Math.PI;
     }
 
@@ -457,6 +489,21 @@ export class RailwayNetwork {
       const arch = makeMesh(new THREE.CylinderGeometry(7, 7, 22, 16, 1, false, 0, Math.PI), roofMat, 0, 7, -20.5);
       arch.rotation.z = Math.PI / 2;
       group.add(arch);
+    } else if (st.id === 'karnal') {
+      // Karnal Junction Heritage Emerald Dome + Twin Flag Cupolas
+      group.add(
+        makeMesh(new THREE.CylinderGeometry(3.6, 4.0, 2.6, 14), makeMat(0xf5efe2), 0, 8.5, -20.5),
+        makeMesh(new THREE.SphereGeometry(3.6, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), makeMat(0x0f766e), 0, 9.8, -20.5),
+        makeMesh(new THREE.BoxGeometry(3.4, 3.6, 3.4), makeMat(0x0f766e), -13, 8.8, -20.5),
+        makeMesh(new THREE.BoxGeometry(3.4, 3.6, 3.4), makeMat(0x0f766e), 13, 8.8, -20.5)
+      );
+    } else if (st.id === 'sonipat') {
+      // Sonipat Junction Industrial Red-Brick Arch + Sky Atrium
+      group.add(
+        makeMesh(new THREE.BoxGeometry(16, 3.8, 8.5), makeMat(0x9a3412), 0, 8.8, -20.5),
+        makeMesh(new THREE.BoxGeometry(12, 2.2, 8.9), makeMat(0x1f3a52, { roughness: 0.12, metalness: 0.78 }), 0, 9.1, -20.5),
+        makeMesh(new THREE.BoxGeometry(38.2, 0.7, 13), makeMat(0xd97706), 0, 7.1, -20.5)
+      );
     } else {
       // South glass atrium
       group.add(

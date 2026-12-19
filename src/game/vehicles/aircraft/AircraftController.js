@@ -146,8 +146,8 @@ export class AircraftController {
     const vy = f.v * Math.sin(f.pitch) - (gnd ? 0 : (1 - lift) * 14);
     const air = !gnd;
 
-    f.x = Math.max(-340, Math.min(340, f.x + Math.sin(f.psi) * f.v * cp * dt));
-    f.z = Math.max(-340, Math.min(340, f.z + Math.cos(f.psi) * f.v * cp * dt));
+    f.x = Math.max(-680, Math.min(680, f.x + Math.sin(f.psi) * f.v * cp * dt));
+    f.z = Math.max(-1380, Math.min(1380, f.z + Math.cos(f.psi) * f.v * cp * dt));
     f.y += (gnd && vy < 0 ? 0 : vy) * dt;
 
     if (f.y <= T.h) {
