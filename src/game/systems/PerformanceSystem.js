@@ -85,6 +85,7 @@ export function resolveEffectiveProfile(settings, deviceCaps) {
     shadows,
     shadowMapSize,
     viewDistMultiplier: base.viewDistMultiplier * (settings?.viewDistance || 1),
+    cameraFar: base.cameraFar || 560,
     detailCullDist: base.detailCullDist * (settings?.viewDistance || 1),
     midCullDist: (base.midCullDist || 220) * (settings?.viewDistance || 1),
     npcCullDist: base.npcCullDist,
@@ -100,10 +101,16 @@ export function resolveEffectiveProfile(settings, deviceCaps) {
 export class PerformanceSystem {
   constructor() {
     this.deviceCaps = detectDeviceCapabilities(null);
+    this.gl = null;
     this.frameCount = 0;
     this.elapsed = 0;
     this.fps = 60;
     this.frameMs = 16.7;
+    this.drawCalls = 0;
+    this.triangles = 0;
+    this.activeObjects = 0;
+    this.activeChunks = 0;
+    this.totalChunks = 0;
     this.memoryMB = null;
     this.lowFpsStreak = 0;
     this.dynamicScaleOffset = 0;
@@ -111,8 +118,15 @@ export class PerformanceSystem {
   }
 
   attachRenderer(gl) {
+    this.gl = gl;
     this.deviceCaps = detectDeviceCapabilities(gl);
     return this.deviceCaps;
+  }
+
+  setStreamingStats({ activeObjects = 0, activeChunks = 0, totalChunks = 0 } = {}) {
+    this.activeObjects = activeObjects;
+    this.activeChunks = activeChunks;
+    this.totalChunks = totalChunks;
   }
 
   resetAdaptiveScale() {
@@ -133,6 +147,11 @@ export class PerformanceSystem {
     this.frameMs = frameMs;
     this.frameCount = 0;
     this.elapsed = 0;
+
+    if (this.gl?.info?.render) {
+      this.drawCalls = this.gl.info.render.calls || 0;
+      this.triangles = this.gl.info.render.triangles || 0;
+    }
 
     if (typeof performance !== 'undefined' && performance.memory?.usedJSHeapSize) {
       this.memoryMB = Math.round(performance.memory.usedJSHeapSize / (1024 * 1024));
@@ -159,6 +178,11 @@ export class PerformanceSystem {
     return {
       fps: this.fps,
       frameMs: this.frameMs,
+      drawCalls: this.drawCalls,
+      triangles: this.triangles,
+      activeObjects: this.activeObjects,
+      activeChunks: this.activeChunks,
+      totalChunks: this.totalChunks,
       memoryMB: this.memoryMB,
       recommendedPreset: this.deviceCaps.recommendedPreset,
       mobile: this.deviceCaps.mobile,

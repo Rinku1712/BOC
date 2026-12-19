@@ -7,10 +7,39 @@ import { buildExpandedLandmarks } from './landmarks/ExpandedLandmarksBuilder';
 import { buildDealerships } from './landmarks/DealershipBuilder';
 
 export class WorldManager {
-  constructor({ scene, collisionSystem, interactionSystem, npcManager, callbacks }) {
-    this.scene = scene;
+  constructor(opts) {
+    this.opts = opts;
+    this.scene = opts.scene;
+    this.env = null;
+    this.water = null;
+    this.district = null;
+    this.interiors = null;
+    this.expanded = null;
+    this.dealerships = null;
+    this.cinemaEndTime = 0;
+    this.cinemaWasPlaying = false;
+    this.lastScreenDraw = 0;
+    this.lastLazyCheck = 0;
+    this.pooledLights = [];
+
+    if (!opts.staged) {
+      this.initStageEnvWater();
+      this.initStageDistrict();
+      this.initStageLandmarks();
+      this.initStageDealershipsAndLights();
+    }
+  }
+
+  initStageEnvWater() {
+    if (this.env) return;
+    const { scene, collisionSystem, npcManager } = this.opts;
     this.env = buildEnvironment(scene, collisionSystem);
     this.water = buildWaterAndRiver(scene, collisionSystem, npcManager, this.env.materials.lampMat);
+  }
+
+  initStageDistrict() {
+    if (this.district) return;
+    const { scene, collisionSystem, interactionSystem, npcManager, callbacks } = this.opts;
     this.district = buildCityDistrictAndAirport(
       scene,
       collisionSystem,
@@ -28,6 +57,11 @@ export class WorldManager {
       windowMat: this.env.materials.windowMat,
       callbacks,
     });
+  }
+
+  initStageLandmarks() {
+    if (this.expanded) return;
+    const { scene, collisionSystem, interactionSystem, npcManager, callbacks } = this.opts;
     this.expanded = buildExpandedLandmarks({
       scene,
       collisionSystem,
@@ -37,6 +71,11 @@ export class WorldManager {
       pointLights: this.interiors.pointLights,
       callbacks,
     });
+  }
+
+  initStageDealershipsAndLights() {
+    if (this.dealerships) return;
+    const { scene, collisionSystem, interactionSystem, npcManager, callbacks } = this.opts;
     this.dealerships = buildDealerships({
       scene,
       collisionSystem,
@@ -45,11 +84,6 @@ export class WorldManager {
       rooms: this.interiors.rooms,
       callbacks,
     });
-
-    this.cinemaEndTime = 0;
-    this.cinemaWasPlaying = false;
-    this.lastScreenDraw = 0;
-    // Pool ONLY 2 shared interior PointLights globally instead of 18+ static scene lights
     this.pooledLights = [0, 1].map(() => {
       const pl = new THREE.PointLight(0xfff4e0, 0, 28);
       scene.add(pl);
@@ -58,20 +92,26 @@ export class WorldManager {
     this.drawCinemaScreen(true);
   }
 
+  updateLazyInteriors(px, pz) {
+    this.interiors?.updateInteriors?.(px, pz);
+    this.expanded?.updateInteriors?.(px, pz);
+    this.dealerships?.updateDealerships?.(px, pz);
+  }
+
   get materials() {
-    return this.env.materials;
+    return this.env?.materials || {};
   }
 
   get mmItems() {
-    return this.env.mmItems;
+    return this.env?.mmItems || [];
   }
 
   get orbs() {
-    return this.env.orbs;
+    return this.env?.orbs || [];
   }
 
   getActiveRoom(player, isInVehicle) {
-    if (isInVehicle) return null;
+    if (isInVehicle || !this.interiors?.rooms) return null;
     return (
       this.interiors.rooms.find(
         (r) => Math.abs(player.x - r.cx) < r.w / 2 && Math.abs(player.z - r.cz) < r.d / 2 && player.y < 3
@@ -112,8 +152,11 @@ export class WorldManager {
     tex.needsUpdate = true;
   }
 
-  drawCinemaScreen(force = false, toast = null) {
+  drawCinemaScreen(force = false, toast = null, px = 0, pz = 0) {
+    if (!this.interiors?.cinemaScreen) return;
     const now = performance.now();
+    const nearAnyCinema = force || Math.hypot(px - 219, pz - -66) < 95 || Math.hypot(px - 575, pz) < 95;
+    if (!nearAnyCinema) return;
     if (!force && now - this.lastScreenDraw < 100) return;
     this.lastScreenDraw = now;
 
@@ -131,34 +174,40 @@ export class WorldManager {
   }
 
   update(dt, player, toast, enableInteriorLights = true) {
-    const t = performance.now() / 1000;
+    const now = performance.now();
+    const t = now / 1000;
 
     // Orbs & Landmarks
-    this.env.orbs.forEach((o) => {
-      o.visible = !player.orbs.includes(o.userData.id);
-      if (o.visible) {
-        o.rotation.y = t * 2;
-        o.position.y = 1.5 + Math.sin(t * 2 + o.userData.id) * 0.25;
+    if (this.env?.orbs) {
+      for (let i = 0; i < this.env.orbs.length; i++) {
+        const o = this.env.orbs[i];
+        o.visible = !player.orbs.includes(o.userData.id);
+        if (o.visible) {
+          o.rotation.y = t * 2;
+          o.position.y = 1.5 + Math.sin(t * 2 + o.userData.id) * 0.25;
+        }
       }
-    });
-
-    this.env.markObjs.forEach((m, i) => {
-      m.material.opacity = player.marks.includes(i) ? 0.08 : 0.28 + Math.sin(t * 3) * 0.08;
-    });
-
-    // Water ripples
-    this.water.rippleTex.offset.x += 0.014 * dt;
-    this.water.rippleTex.offset.y += 0.01 * dt;
-    this.water.rippleRiver.offset.y -= 0.08 * dt;
-
-    // Priest aarti animation
-    if (this.water.priest) {
-      this.water.priest.b.rotation.x = -1.5;
-      this.water.priest.b.rotation.z = Math.sin(t * 3) * 0.5;
     }
 
-    // Tau Devi Lal Park joggers & fountain
-    if (this.expanded?.joggers) {
+    if (this.env?.markObjs) {
+      for (let i = 0; i < this.env.markObjs.length; i++) {
+        this.env.markObjs[i].material.opacity = player.marks.includes(i) ? 0.08 : 0.28 + Math.sin(t * 3) * 0.08;
+      }
+    }
+
+    // Water ripples
+    if (this.water) {
+      this.water.rippleTex.offset.x += 0.014 * dt;
+      this.water.rippleTex.offset.y += 0.01 * dt;
+      this.water.rippleRiver.offset.y -= 0.08 * dt;
+      if (this.water.priest) {
+        this.water.priest.b.rotation.x = -1.5;
+        this.water.priest.b.rotation.z = Math.sin(t * 3) * 0.5;
+      }
+    }
+
+    // Tau Devi Lal Park joggers & fountain (only animate when near park!)
+    if (this.expanded?.joggers && Math.hypot(player.x - 395, player.z - -225) < 150) {
       this.expanded.joggers.forEach((j) => {
         j.angle += j.speed * dt;
         const x = j.cx + Math.cos(j.angle) * j.r;
@@ -174,22 +223,26 @@ export class WorldManager {
         if (j.o.dKn) j.o.dKn.rotation.x = Math.max(0, Math.cos(t * 8 + j.o.ph)) * 0.55;
       });
     }
-    if (this.expanded?.parkFountainWater) {
+    if (this.expanded?.parkFountainWater && Math.hypot(player.x - 395, player.z - -225) < 120) {
       this.expanded.parkFountainWater.forEach((w) => {
         w.position.y = 0.85 + Math.sin(t * 3) * 0.04;
       });
     }
 
     // Room roofs & pooled interior light budget (max 2 active PointLights, 0 on Low mode)
-    this.interiors.rooms.forEach((r) => {
-      r.roof.visible = !(Math.abs(player.x - r.cx) < r.w / 2 && Math.abs(player.z - r.cz) < r.d / 2);
-    });
-    if (!enableInteriorLights) {
-      this.pooledLights.forEach((pl) => {
-        pl.intensity = 0;
-      });
-      this.water.ghatLight.intensity = 0;
-    } else {
+    if (this.interiors?.rooms) {
+      const rooms = this.interiors.rooms;
+      for (let i = 0; i < rooms.length; i++) {
+        const r = rooms[i];
+        r.roof.visible = !(Math.abs(player.x - r.cx) < r.w / 2 && Math.abs(player.z - r.cz) < r.d / 2);
+      }
+    }
+    if (!enableInteriorLights || !this.pooledLights.length) {
+      for (let i = 0; i < this.pooledLights.length; i++) {
+        this.pooledLights[i].intensity = 0;
+      }
+      if (this.water?.ghatLight) this.water.ghatLight.intensity = 0;
+    } else if (this.interiors?.pointLights) {
       let best1 = null;
       let best2 = null;
       let d1 = Infinity;
@@ -212,6 +265,7 @@ export class WorldManager {
       }
       [best1, best2].forEach((sp, idx) => {
         const pl = this.pooledLights[idx];
+        if (!pl) return;
         if (sp) {
           pl.position.set(sp.x, sp.y, sp.z);
           pl.distance = sp.r || 26;
@@ -220,12 +274,18 @@ export class WorldManager {
           pl.intensity = 0;
         }
       });
-      const gd = Math.hypot(this.water.ghatLight.position.x - player.x, this.water.ghatLight.position.z - player.z);
-      this.water.ghatLight.intensity = gd < 65 ? 1.3 : 0;
+      if (this.water?.ghatLight) {
+        const gd = Math.hypot(this.water.ghatLight.position.x - player.x, this.water.ghatLight.position.z - player.z);
+        this.water.ghatLight.intensity = gd < 65 ? 1.3 : 0;
+      }
     }
-    this.dealerships?.updateDealerships(player.x, player.z);
 
-    this.drawCinemaScreen(false, toast);
+    if (now - this.lastLazyCheck > 160) {
+      this.lastLazyCheck = now;
+      this.updateLazyInteriors(player.x, player.z);
+    }
+
+    this.drawCinemaScreen(false, toast, player.x, player.z);
   }
 
   reset() {

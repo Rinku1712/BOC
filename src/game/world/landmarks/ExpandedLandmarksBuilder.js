@@ -34,16 +34,41 @@ export function buildExpandedLandmarks({
 
   const joggers = [];
   const parkFountainWater = [];
+  const lazyInteriors = [];
+  let activeGroup = scene;
+  const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+  const registerLazyInterior = (id, cx, cz, hydrateFn) => {
+    lazyInteriors.push({
+      id,
+      cx,
+      cz,
+      loaded: false,
+      group: null,
+      hydrate: () => {
+        const g = new THREE.Group();
+        const prev = activeGroup;
+        activeGroup = g;
+        try {
+          hydrateFn(g);
+        } finally {
+          activeGroup = prev;
+        }
+        return g;
+      },
+    });
+  };
 
   const addBox = (x, z, w, d, h, col, opts = {}) => {
     const b = makeMesh(
-      new THREE.BoxGeometry(w, h, d),
+      UNIT_BOX,
       makeMat(col, { bumpMap: pbr.facadeBump, bumpScale: 0.03, ...opts }),
       x,
       h / 2,
       z
     );
-    scene.add(b);
+    b.scale.set(w, h, d);
+    activeGroup.add(b);
     collisionSystem.addBox(x, z, w, d, 60);
     return b;
   };
@@ -51,7 +76,7 @@ export function buildExpandedLandmarks({
   const addFlat = (w, h, tex, x, y, z, ry = 0) => {
     const m = makeMesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), x, y, z, false);
     m.rotation.y = ry;
-    scene.add(m);
+    activeGroup.add(m);
     return m;
   };
 
@@ -156,16 +181,7 @@ export function buildExpandedLandmarks({
     scene.add(makeMesh(new THREE.PlaneGeometry(1.9, 0.5), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }), 133, y, 492, false));
   });
 
-  // Interior of Sewah Bus Stand: Ticket counters, benches, timetable, snack stall, staff
-  addBox(102, 505, 16, 1.2, 1.1, 0x6b4a2b);
-  addBoard('टिकट काउंटर · TICKETS', 102, 3.4, 505.5, Math.PI, 8, 1.1, '#1967a8', '#fff');
-  for (let bx = 96; bx <= 144; bx += 12) {
-    addBox(bx, 496, 4.5, 0.7, 0.5, 0x3b4d66);
-    callbacks.addSeat(bx - 1, 496, Math.PI, 0.5, '[E] Sit on waiting bench');
-    callbacks.addSeat(bx + 1, 496, Math.PI, 0.5, '[E] Sit on waiting bench');
-  }
-  addBox(142, 505, 7, 1.2, 1.1, 0xe8741a);
-  addBoard('जलपान · TEA & SNACKS', 142, 3.4, 505.5, Math.PI, 6, 1.0, '#e8741a', '#fff');
+  // Interior of Sewah Bus Stand (lazy-streamed when approaching z > 380)
   interactionSystem.addSpot({ x: 142, z: 502.5, r: 2.2, label: '[E] Order tea & snacks', fn: callbacks.openFood });
   interactionSystem.addSpot({
     x: 102,
@@ -175,15 +191,26 @@ export function buildExpandedLandmarks({
     fn: () => callbacks.toast('SEWAH BUS STAND Departures: Delhi 5m · Karnal 8m · Chandigarh 12m · City Loop 4m'),
   });
   addATM(152, 505, 0, -1);
-
-  npcManager.spawnRolePerson('shopkeeper', 102, 0, 507, Math.PI);
-  npcManager.spawnRolePerson('shopkeeper', 142, 0, 507, Math.PI);
-  npcManager.spawnRolePerson('police', 114, 0, 485, Math.PI);
-  npcManager.spawnRolePerson('delivery', 82, 0, 482, 0);
   addPL(105, 4.8, 500, 34, 1.1);
   addPL(135, 4.8, 500, 34, 1.1);
 
-  // Exterior Auto/Taxi stand & street vendors
+  registerLazyInterior('sewah_bus_int', 120, 496, () => {
+    addBox(102, 505, 16, 1.2, 1.1, 0x6b4a2b);
+    addBoard('TICKETS · टिकट काउंटर', 102, 3.4, 505.5, Math.PI, 8, 1.1, '#1967a8', '#fff');
+    for (let bx = 96; bx <= 144; bx += 12) {
+      addBox(bx, 496, 4.5, 0.7, 0.5, 0x3b4d66);
+      callbacks.addSeat(bx - 1, 496, Math.PI, 0.5, '[E] Sit on waiting bench');
+      callbacks.addSeat(bx + 1, 496, Math.PI, 0.5, '[E] Sit on waiting bench');
+    }
+    addBox(142, 505, 7, 1.2, 1.1, 0xe8741a);
+    addBoard('TEA & SNACKS', 142, 3.4, 505.5, Math.PI, 6, 1.0, '#e8741a', '#fff');
+    npcManager.spawnRolePerson('shopkeeper', 102, 0, 507, Math.PI);
+    npcManager.spawnRolePerson('shopkeeper', 142, 0, 507, Math.PI);
+    npcManager.spawnRolePerson('police', 114, 0, 485, Math.PI);
+    npcManager.spawnRolePerson('delivery', 82, 0, 482, 0);
+  });
+
+  // Exterior Auto/Taxi stand board
   addBoard('AUTO / TAXI STAND', 78, 3.3, 470, Math.PI, 5, 1.0, '#e8b000', '#111');
   interactionSystem.doors.push({ n: 'SEWAH BUS STAND', o: [120, 487], i: [120, 494], fe: 0, fx: Math.PI });
 
@@ -259,32 +286,8 @@ export function buildExpandedLandmarks({
   addBoard('FOOD PLAZA · CHAAT & SWEETS', fx - 0.2, 6.2, -13.5, -PI2, 10, 4.5, '#eab308', '#141414', 0.34);
   addBoard('FASHION & LIFESTYLE', fx - 0.2, 6.2, 13.5, -PI2, 10, 4.5, '#0f766e', '#ffffff', 0.34);
 
-  // UNITY ONE MORE INTERIOR: Lobby, Escalators, Elevator, Retail, Food Court & Integrated PVR Cinema
-  // Security & Reception Desk
-  addBox(546, 0, 2.4, 7, 1.1, 0x3b2a22);
-  addBoard('UNITY ONE MORE · CONCIERGE', 546, 2.5, 0, -PI2, 5, 0.8, '#14161c', '#e5a93c');
-  npcManager.spawnRolePerson('police', 539, 0, -3.5, -PI2);
-  npcManager.spawnRolePerson('office', 547.5, 0, 0, -PI2);
-
-  // Escalator Pair & Glass Elevator Shaft (central atrium x=554)
-  const esc1 = makeMesh(new THREE.BoxGeometry(7, 0.4, 1.8), makeMat(0x475569, { metalness: 0.7 }), 554, 2.2, -2);
-  esc1.rotation.z = 0.42;
-  const esc2 = makeMesh(new THREE.BoxGeometry(7, 0.4, 1.8), makeMat(0x475569, { metalness: 0.7 }), 554, 2.2, 2);
-  esc2.rotation.z = 0.42;
-  scene.add(
-    esc1,
-    esc2,
-    makeMesh(new THREE.BoxGeometry(3.2, 7.5, 3.2), glassFacade, 554, 3.75, 7, false),
-    makeMesh(new THREE.BoxGeometry(2.6, 0.2, 2.6), makeMat(0xe5a93c), 554, 2.6, 7, false)
-  );
-
-  // Ground-floor Clothing Store (north wing z = -22), Electronics (south wing z = +22), Food Court (x=548, z=-22)
-  addBox(548, -26, 10, 1.2, 1.1, 0x0f766e);
-  addBoard('CLOTHING & BRANDS', 548, 3.4, -27, 0, 8, 1.1, '#0f766e', '#fff');
+  // UNITY ONE MORE & PVR INTERACTION SPOTS & LIGHTS
   interactionSystem.addSpot({ x: 548, z: -23.5, r: 2.5, label: '[E] Shop Mall Fashion', fn: callbacks.openWardrobe });
-
-  addBox(548, 26, 10, 1.2, 1.1, 0x1e40af);
-  addBoard('ELECTRONICS & GADGETS', 548, 3.4, 27, Math.PI, 8, 1.1, '#1e40af', '#fff');
   interactionSystem.addSpot({
     x: 548,
     z: 23.5,
@@ -292,73 +295,92 @@ export function buildExpandedLandmarks({
     label: '[E] Browse Electronics',
     fn: () => callbacks.openCustomShop('electronics'),
   });
-
-  addBox(564, -26, 10, 1.2, 1.1, 0xd97706);
-  addBoard('MALL FOOD COURT', 564, 3.4, -27, 0, 8, 1.1, '#d97706', '#fff');
   interactionSystem.addSpot({ x: 564, z: -23.5, r: 2.5, label: '[E] Order Food Court Meal', fn: callbacks.openFood });
-
-  // Washrooms sign & ATM inside Mall
-  addBoard('WASHROOMS · REST AREA', 564, 3.4, 27, Math.PI, 8, 1.1, '#334155', '#fff');
   addATM(538, 18, 1, 0);
-
-  // Seating lounges & Shoppers
-  for (const lz of [-12, 12]) {
-    addBox(546, lz, 2.5, 2.5, 0.55, 0x7c2d12);
-    callbacks.addSeat(546, lz - 1.6, 0, 0.55, '[E] Sit in Mall Lounge');
-    npcManager.spawnRolePerson('salwar', 550, 0, lz + 2, 0.8);
-    npcManager.spawnRolePerson('student', 558, 0, lz - 2, -0.6);
-  }
-
-  // INTEGRATED PVR CINEMA WING (Rear Half of Unity One More: x = 566..588, z = -18..18)
-  addBox(568, -14, 0.4, 12, 6, 0x1e2028);
-  addBox(568, 14, 0.4, 12, 6, 0x1e2028);
-  addBoard('PVR CINEMAS · ENTRY', 567.7, 4.6, 0, -PI2, 7, 1.5, '#111419', '#e5a93c');
-  // PVR Ticket Counter & Popcorn Counter
-  addBox(565, -7, 1.4, 4.5, 1.1, 0x8a1c24);
-  addBox(565, 7, 1.4, 4.5, 1.1, 0xd97706);
-  npcManager.spawnRolePerson('office', 566.5, 0, -7, -PI2);
-  npcManager.spawnRolePerson('shopkeeper', 566.5, 0, 7, -PI2);
   interactionSystem.addSpot({ x: 563, z: -7, r: 2.2, label: '[E] Buy PVR Movie Ticket', fn: callbacks.openCinemaTicket });
   interactionSystem.addSpot({ x: 563, z: 7, r: 2.2, label: '[E] Buy PVR Popcorn & Drinks', fn: callbacks.openFood });
-
-  // Original fictional movie posters in PVR Lobby
-  [
-    [-11, 'PANIPAT 1761', '#7c2d12', '#fde68a'],
-    [11, 'CHAI & HIGHWAYS', '#1e3a8a', '#bae6fd'],
-  ].forEach(([pz, title, bg, fg]) => {
-    addBoard(title, 567.7, 2.8, pz, -PI2, 2.2, 3.2, bg, fg, 0.35);
-  });
-
-  // PVR Auditorium Screen (shares animated screening canvas!) & Tiered Seats
-  const pvrScrCanvas = document.createElement('canvas');
-  pvrScrCanvas.width = 320;
-  pvrScrCanvas.height = 180;
-  const pvrCtx = pvrScrCanvas.getContext('2d');
-  const pvrTex = new THREE.CanvasTexture(pvrScrCanvas);
-  addFlat(12, 6.5, pvrTex, 588.8, 3.8, 0, -PI2);
-
-  for (let row = 0; row < 3; row++) {
-    for (let col = -3; col <= 3; col++) {
-      const sx = 573 + row * 3.2;
-      const sz = col * 2.1;
-      scene.add(
-        makeMesh(new THREE.BoxGeometry(0.75, 0.5, 0.75), makeMat(0x9f1239), sx, 0.25, sz, false),
-        makeMesh(new THREE.BoxGeometry(0.16, 0.75, 0.75), makeMat(0x881337), sx - 0.35, 0.7, sz, false)
-      );
-      interactionSystem.addSpot({
-        x: sx,
-        z: sz,
-        r: 1.1,
-        label: '[E] Watch movie in PVR Hall',
-        fn: () => callbacks.watchCinema(sx, sz),
-      });
-    }
-  }
   addPL(548, 6.2, 0, 36, 1.1);
   addPL(560, 6.2, -16, 30, 0.9);
   addPL(560, 6.2, 16, 30, 0.9);
   addPL(578, 5.5, 0, 30, 0.8);
   interactionSystem.doors.push({ n: 'UNITY ONE MORE Mall', o: [531, 0], i: [538, 0], fe: PI2, fx: -PI2 });
+
+  const pvrScrCanvas = document.createElement('canvas');
+  pvrScrCanvas.width = 320;
+  pvrScrCanvas.height = 180;
+  const pvrCtx = pvrScrCanvas.getContext('2d');
+  const pvrTex = new THREE.CanvasTexture(pvrScrCanvas);
+
+  // Lazy-streamed UNITY ONE MORE Mall & PVR Auditorium Interior
+  registerLazyInterior('unity_mall_int', 562, 0, (g) => {
+    addBox(546, 0, 2.4, 7, 1.1, 0x3b2a22);
+    addBoard('UNITY ONE MORE · CONCIERGE', 546, 2.5, 0, -PI2, 5, 0.8, '#14161c', '#e5a93c');
+    npcManager.spawnRolePerson('police', 539, 0, -3.5, -PI2);
+    npcManager.spawnRolePerson('office', 547.5, 0, 0, -PI2);
+
+    const esc1 = makeMesh(new THREE.BoxGeometry(7, 0.4, 1.8), makeMat(0x475569, { metalness: 0.7 }), 554, 2.2, -2);
+    esc1.rotation.z = 0.42;
+    const esc2 = makeMesh(new THREE.BoxGeometry(7, 0.4, 1.8), makeMat(0x475569, { metalness: 0.7 }), 554, 2.2, 2);
+    esc2.rotation.z = 0.42;
+    g.add(
+      esc1,
+      esc2,
+      makeMesh(new THREE.BoxGeometry(3.2, 7.5, 3.2), glassFacade, 554, 3.75, 7, false),
+      makeMesh(new THREE.BoxGeometry(2.6, 0.2, 2.6), makeMat(0xe5a93c), 554, 2.6, 7, false)
+    );
+
+    addBox(548, -26, 10, 1.2, 1.1, 0x0f766e);
+    addBoard('CLOTHING & BRANDS', 548, 3.4, -27, 0, 8, 1.1, '#0f766e', '#fff');
+    addBox(548, 26, 10, 1.2, 1.1, 0x1e40af);
+    addBoard('ELECTRONICS & GADGETS', 548, 3.4, 27, Math.PI, 8, 1.1, '#1e40af', '#fff');
+    addBox(564, -26, 10, 1.2, 1.1, 0xd97706);
+    addBoard('MALL FOOD COURT', 564, 3.4, -27, 0, 8, 1.1, '#d97706', '#fff');
+    addBoard('WASHROOMS · REST AREA', 564, 3.4, 27, Math.PI, 8, 1.1, '#334155', '#fff');
+
+    for (const lz of [-12, 12]) {
+      addBox(546, lz, 2.5, 2.5, 0.55, 0x7c2d12);
+      callbacks.addSeat(546, lz - 1.6, 0, 0.55, '[E] Sit in Mall Lounge');
+      npcManager.spawnRolePerson('salwar', 550, 0, lz + 2, 0.8);
+      npcManager.spawnRolePerson('student', 558, 0, lz - 2, -0.6);
+    }
+
+    addBox(568, -14, 0.4, 12, 6, 0x1e2028);
+    addBox(568, 14, 0.4, 12, 6, 0x1e2028);
+    addBoard('PVR CINEMAS · ENTRY', 567.7, 4.6, 0, -PI2, 7, 1.5, '#111419', '#e5a93c');
+    addBox(565, -7, 1.4, 4.5, 1.1, 0x8a1c24);
+    addBox(565, 7, 1.4, 4.5, 1.1, 0xd97706);
+    npcManager.spawnRolePerson('office', 566.5, 0, -7, -PI2);
+    npcManager.spawnRolePerson('shopkeeper', 566.5, 0, 7, -PI2);
+    [
+      [-11, 'PANIPAT 1761', '#7c2d12', '#fde68a'],
+      [11, 'CHAI & HIGHWAYS', '#1e3a8a', '#bae6fd'],
+    ].forEach(([pz, title, bg, fg]) => {
+      addBoard(title, 567.7, 2.8, pz, -PI2, 2.2, 3.2, bg, fg, 0.35);
+    });
+
+    addFlat(12, 6.5, pvrTex, 588.8, 3.8, 0, -PI2);
+    const pvrSeatGeo = new THREE.BoxGeometry(0.75, 0.5, 0.75);
+    const pvrBackGeo = new THREE.BoxGeometry(0.16, 0.75, 0.75);
+    const pvrSeatMat = makeMat(0x9f1239);
+    const pvrBackMat = makeMat(0x881337);
+    for (let row = 0; row < 3; row++) {
+      for (let col = -3; col <= 3; col++) {
+        const sx = 573 + row * 3.2;
+        const sz = col * 2.1;
+        g.add(
+          makeMesh(pvrSeatGeo, pvrSeatMat, sx, 0.25, sz, false),
+          makeMesh(pvrBackGeo, pvrBackMat, sx - 0.35, 0.7, sz, false)
+        );
+        interactionSystem.addSpot({
+          x: sx,
+          z: sz,
+          r: 1.1,
+          label: '[E] Watch movie in PVR Hall',
+          fn: () => callbacks.watchCinema(sx, sz),
+        });
+      }
+    }
+  });
 
   // =====================================
   // 3. TAU DEVI LAL PARK (395, -225)
@@ -501,18 +523,7 @@ export function buildExpandedLandmarks({
     const frontZ = cz + faceDir * 8.08;
     const rot = faceDir > 0 ? 0 : Math.PI;
     addBoard(hindiTitle, cx, 5.1, frontZ, rot, 14, 1.6, accentColor, '#ffffff', 0.42);
-    // Counters, Banking Cabin, Waiting Chairs, Security & Staff, Working ATM
     const backZ = cz - faceDir * 4.5;
-    addBox(cx, backZ, 10, 1.1, 1.1, 0x5c3d28);
-    addBox(cx - 5.5, cz, 4, 4, 3.2, 0xd8d0c0); // Manager cabin
-    addBoard('BRANCH MANAGER', cx - 5.5, 2.6, cz + faceDir * 2.1, rot, 3.2, 0.6, accentColor, '#fff');
-    addBox(cx + 5, cz + faceDir * 2.5, 0.8, 2.5, 0.5, 0x2563eb); // Waiting chairs
-    callbacks.addSeat(cx + 5, cz + faceDir * 2.5, rot, 0.5, '[E] Wait in Bank Lounge');
-
-    npcManager.spawnRolePerson('office', cx - 2, 0, backZ - faceDir * 1.4, rot);
-    npcManager.spawnRolePerson('office', cx + 2, 0, backZ - faceDir * 1.4, rot);
-    npcManager.spawnRolePerson('police', cx + 3.5, 0, cz + faceDir * 5.5, rot + Math.PI);
-
     addATM(cx + 6.8, cz + faceDir * 7.4, 0, faceDir);
     interactionSystem.addSpot({
       x: cx,
@@ -523,6 +534,18 @@ export function buildExpandedLandmarks({
     });
     addPL(cx, 5, cz, 26, 1.0);
     interactionSystem.doors.push({ n: name, o: doorOut, i: doorIn, fe, fx });
+
+    registerLazyInterior(`bank_${cx}_${cz}`, cx, cz, () => {
+      addBox(cx, backZ, 10, 1.1, 1.1, 0x5c3d28);
+      addBox(cx - 5.5, cz, 4, 4, 3.2, 0xd8d0c0); // Manager cabin
+      addBoard('BRANCH MANAGER', cx - 5.5, 2.6, cz + faceDir * 2.1, rot, 3.2, 0.6, accentColor, '#fff');
+      addBox(cx + 5, cz + faceDir * 2.5, 0.8, 2.5, 0.5, 0x2563eb); // Waiting chairs
+      callbacks.addSeat(cx + 5, cz + faceDir * 2.5, rot, 0.5, '[E] Wait in Bank Lounge');
+
+      npcManager.spawnRolePerson('office', cx - 2, 0, backZ - faceDir * 1.4, rot);
+      npcManager.spawnRolePerson('office', cx + 2, 0, backZ - faceDir * 1.4, rot);
+      npcManager.spawnRolePerson('police', cx + 3.5, 0, cz + faceDir * 5.5, rot + Math.PI);
+    });
   };
 
   buildBank({
@@ -583,13 +606,7 @@ export function buildExpandedLandmarks({
     const frontZ = sh.cz + sh.face * 7.08;
     const rot = sh.face > 0 ? 0 : Math.PI;
     addBoard(sh.title, sh.cx, 4.3, frontZ, rot, 13, 1.4, sh.acc, '#ffffff', 0.42);
-    // Shop counter + shelves + shopkeeper + customer + doorway
     const backZ = sh.cz - sh.face * 4.2;
-    addBox(sh.cx, backZ, 8, 1.0, 1.0, 0x7c5338);
-    addBox(sh.cx - 5.5, sh.cz, 1.2, 8, 2.2, 0xcbd5e1);
-    addBox(sh.cx + 5.5, sh.cz, 1.2, 8, 2.2, 0xcbd5e1);
-    npcManager.spawnRolePerson('shopkeeper', sh.cx, 0, backZ - sh.face * 1.4, rot);
-    npcManager.spawnRolePerson('casual', sh.cx - 2.5, 0, sh.cz, rot + 0.4);
     addPL(sh.cx, 4.3, sh.cz, 20, 0.95);
 
     interactionSystem.addSpot({
@@ -606,7 +623,30 @@ export function buildExpandedLandmarks({
       fe: sh.face > 0 ? Math.PI : 0,
       fx: sh.face > 0 ? 0 : Math.PI,
     });
+
+    registerLazyInterior(`shop_${sh.cx}_${sh.cz}`, sh.cx, sh.cz, () => {
+      addBox(sh.cx, backZ, 8, 1.0, 1.0, 0x7c5338);
+      addBox(sh.cx - 5.5, sh.cz, 1.2, 8, 2.2, 0xcbd5e1);
+      addBox(sh.cx + 5.5, sh.cz, 1.2, 8, 2.2, 0xcbd5e1);
+      npcManager.spawnRolePerson('shopkeeper', sh.cx, 0, backZ - sh.face * 1.4, rot);
+      npcManager.spawnRolePerson('casual', sh.cx - 2.5, 0, sh.cz, rot + 0.4);
+    });
   });
+
+  const updateInteriors = (px, pz) => {
+    for (let i = 0; i < lazyInteriors.length; i++) {
+      const item = lazyInteriors[i];
+      const d = Math.hypot(px - item.cx, pz - item.cz);
+      if (!item.loaded && d < 105) {
+        item.loaded = true;
+        item.group = item.hydrate();
+        scene.add(item.group);
+      }
+      if (item.loaded && item.group) {
+        item.group.visible = d < 130;
+      }
+    }
+  };
 
   // Barsat Road ambient pedestrians
   for (let i = 0; i < 6; i++) {
@@ -617,6 +657,8 @@ export function buildExpandedLandmarks({
   return {
     joggers,
     parkFountainWater,
+    lazyInteriors,
+    updateInteriors,
     pvrScreen: {
       canvas: pvrScrCanvas,
       ctx: pvrCtx,

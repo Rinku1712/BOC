@@ -69,34 +69,42 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
   const pantsM = makeMat(finalPants);
   const skinM = makeMat(skinColor, { roughness: 0.6 });
   const shoeM = makeMat(st.shoe, { roughness: 0.6 });
+  const unitBox = getCachedGeo('unitBox', () => new THREE.BoxGeometry(1, 1, 1));
+  const scaledBox = (w, h, d, mat, x, y, z, sh = false) => {
+    const m = makeMesh(unitBox, mat, x, y, z, sh);
+    m.scale.set(w, h, d);
+    return m;
+  };
 
-  // Torso + Hip + Neck
+  // Torso + Hip + Neck (reusing 1 shared BoxGeometry VBO across all NPCs)
   const torso = new THREE.Group();
   torso.position.set(0, 1.24, 0);
   torso.add(
-    makeMesh(new THREE.BoxGeometry(0.42 * bodyScale, 0.42, 0.23 * bodyScale), shirtM, 0, 0.1, 0),
-    makeMesh(new THREE.BoxGeometry(0.38 * bodyScale, 0.2, 0.21 * bodyScale), st.tunic || st.saree ? shirtM : pantsM, 0, -0.22, 0)
+    scaledBox(0.42 * bodyScale, 0.42, 0.23 * bodyScale, shirtM, 0, 0.1, 0),
+    scaledBox(0.38 * bodyScale, 0.2, 0.21 * bodyScale, st.tunic || st.saree ? shirtM : pantsM, 0, -0.22, 0)
   );
 
   if (st.tunic) {
-    torso.add(makeMesh(new THREE.BoxGeometry(0.41 * bodyScale, 0.26, 0.24 * bodyScale), shirtM, 0, -0.14, 0));
+    torso.add(scaledBox(0.41 * bodyScale, 0.26, 0.24 * bodyScale, shirtM, 0, -0.14, 0));
   }
   if (st.dupatta) {
-    const sash = makeMesh(new THREE.BoxGeometry(0.11, 0.56, 0.26), makeMat(st.dupatta), 0.04, 0.05, 0, false);
+    const sash = scaledBox(0.11, 0.56, 0.26, makeMat(st.dupatta), 0.04, 0.05, 0, false);
     sash.rotation.z = -0.35;
     torso.add(sash);
   }
   if (st.saree) {
-    torso.add(makeMesh(new THREE.CylinderGeometry(0.2 * bodyScale, 0.24 * bodyScale, 0.72, 10), shirtM, 0, -0.52, 0));
+    const skirt = makeMesh(getCachedGeo('sareeSkirt', () => new THREE.CylinderGeometry(0.2, 0.24, 0.72, 10)), shirtM, 0, -0.52, 0);
+    skirt.scale.set(bodyScale, 1, bodyScale);
+    torso.add(skirt);
   }
   if (st.tie) {
-    torso.add(makeMesh(new THREE.BoxGeometry(0.06, 0.28, 0.02), makeMat(st.tie), 0, 0.12, 0.125, false));
+    torso.add(scaledBox(0.06, 0.28, 0.02, makeMat(st.tie), 0, 0.12, 0.125, false));
   }
   if (st.vest) {
-    torso.add(makeMesh(new THREE.BoxGeometry(0.44 * bodyScale, 0.34, 0.25 * bodyScale), makeMat(st.vest), 0, 0.1, 0, false));
+    torso.add(scaledBox(0.44 * bodyScale, 0.34, 0.25 * bodyScale, makeMat(st.vest), 0, 0.1, 0, false));
   }
   if (st.backpack) {
-    torso.add(makeMesh(new THREE.BoxGeometry(0.32, 0.38, 0.18), makeMat(st.backpack), 0, 0.08, -0.19));
+    torso.add(scaledBox(0.32, 0.38, 0.18, makeMat(st.backpack), 0, 0.08, -0.19));
   }
 
   // Head + Facial detail + Hair/Cap (shared unit geometries)

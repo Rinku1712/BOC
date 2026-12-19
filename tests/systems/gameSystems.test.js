@@ -20,7 +20,7 @@ import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
 import { createSignTexture } from '@/utils/proceduralTextures';
 import { createPersonRig, NPCManager } from '@/game/npcs/NPCManager';
 import { buildExpandedLandmarks } from '@/game/world/landmarks/ExpandedLandmarksBuilder';
-import { buildEnvironment } from '@/game/world/environment/EnvironmentBuilder';
+import { buildEnvironment, isBlockedForVegetation, isPointOnPanipatRoad } from '@/game/world/environment/EnvironmentBuilder';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import * as THREE from 'three';
 
@@ -188,7 +188,7 @@ describe('Game Core Systems', () => {
     });
 
     expect(expanded.joggers.length).toBeGreaterThanOrEqual(4);
-    expect(rooms.map((r) => r.name)).toContain('Sewah Bus Stand Terminal');
+    expect(rooms.map((r) => r.name)).toContain('SEWAH BUS STAND');
     expect(rooms.map((r) => r.name)).toContain('UNITY ONE MORE Mall');
     expect(rooms.map((r) => r.name)).toContain('PNB – Panipat National Bank');
     expect(rooms.map((r) => r.name)).toContain('PDFC Bank');
@@ -500,6 +500,17 @@ describe('Game Core Systems', () => {
     // Player approaches (390, 390): detail tank streams right back in
     streaming.update(390, 390, 70, 1000);
     expect(smallTank.visible).toBe(true);
+    expect(streaming.activeChunks).toBeGreaterThanOrEqual(1);
+
+    // Zero procedural trees spawn on Panipat roads, intersections, flyovers, rail tracks, or entrances
+    const envScene = new THREE.Scene();
+    const envCs = new CollisionSystem();
+    const envRes = buildEnvironment(envScene, envCs);
+    expect(envRes.treeMeshes.positions.length).toBeGreaterThan(100);
+    for (const tp of envRes.treeMeshes.positions) {
+      expect(isPointOnPanipatRoad(tp.x, tp.z, 3.5)).toBe(false);
+      expect(isBlockedForVegetation(tp.x, tp.z)).toBe(false);
+    }
 
     // Sign texture cache avoids allocating duplicate textures
     const s1 = createSignTexture('HR 06 BT 4021', 128, 32, '#f4f4f0', '#111111', 16);

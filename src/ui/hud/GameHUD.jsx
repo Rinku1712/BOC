@@ -145,7 +145,12 @@ export function GameHUD() {
               <div className="btc-fps-badge btc-mono">
                 <span>{state.performance.fps} FPS</span>
                 <span>{state.performance.frameMs} ms</span>
-                <span>{(state.effectiveProfileKey || 'med').toUpperCase()}</span>
+                <span>{state.performance.drawCalls} calls</span>
+                <span>
+                  Chunks {state.performance.activeChunks}/{state.performance.totalChunks}
+                </span>
+                <span>{state.performance.activeObjects} objs</span>
+                <span>{(state.effectiveProfileKey || 'low').toUpperCase()}</span>
                 {state.performance.memoryMB ? <span>{state.performance.memoryMB} MB</span> : null}
               </div>
             )}

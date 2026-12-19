@@ -9,7 +9,12 @@ export function GameProvider({ children }) {
   const [state, setState] = useState(() => gameManager.getSnapshot());
   const [toastMsg, setToastMsg] = useState('');
   const [toastVisible, setToastVisible] = useState(false);
-  const [loadingVisible, setLoadingVisible] = useState(false);
+  const [loadingState, setLoadingState] = useState({
+    loading: true,
+    progress: 8,
+    stage: 'Initializing Engine…',
+    error: null,
+  });
   const [cinematicState, setCinematicState] = useState({
     active: false,
     caption: '',
@@ -33,8 +38,12 @@ export function GameProvider({ children }) {
       toastTimer = setTimeout(() => setToastVisible(false), 2600);
     });
 
-    const unsubLoad = gameEvents.on('loadingScreen', (vis) => {
-      setLoadingVisible(!!vis);
+    const unsubLoad = gameEvents.on('loadingScreen', (payload) => {
+      if (typeof payload === 'boolean') {
+        setLoadingState((prev) => ({ ...prev, loading: payload }));
+      } else if (payload && typeof payload === 'object') {
+        setLoadingState((prev) => ({ ...prev, ...payload }));
+      }
     });
 
     const unsubCine = gameEvents.on('cinematicState', (patch) => {
@@ -78,6 +87,7 @@ export function GameProvider({ children }) {
       clearTimeout(toastTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleBlur);
+      gameManager.dispose?.();
     };
   }, [gameManager]);
 
@@ -87,10 +97,11 @@ export function GameProvider({ children }) {
       state,
       toastMsg,
       toastVisible,
-      loadingVisible,
+      loadingVisible: !!loadingState.loading,
+      loadingState,
       cinematicState,
     }),
-    [gameManager, state, toastMsg, toastVisible, loadingVisible, cinematicState]
+    [gameManager, state, toastMsg, toastVisible, loadingState, cinematicState]
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;

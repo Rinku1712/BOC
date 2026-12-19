@@ -34,10 +34,35 @@ export function buildInteriors({
   const PI2 = Math.PI / 2;
   const rooms = [];
   const pointLights = [];
+  const lazyInteriors = [];
+  let activeGroupTarget = scene;
+  const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+  const registerLazyInterior = (id, cx, cz, hydrateFn) => {
+    lazyInteriors.push({
+      id,
+      cx,
+      cz,
+      loaded: false,
+      group: null,
+      hydrate: () => {
+        const g = new THREE.Group();
+        const prev = activeGroupTarget;
+        activeGroupTarget = g;
+        try {
+          hydrateFn(g);
+        } finally {
+          activeGroupTarget = prev;
+        }
+        return g;
+      },
+    });
+  };
 
   const addBox = (x, z, w, d, h, col) => {
-    const b = makeMesh(new THREE.BoxGeometry(w, h, d), makeMat(col), x, h / 2, z);
-    scene.add(b);
+    const b = makeMesh(UNIT_BOX, makeMat(col), x, h / 2, z);
+    b.scale.set(w, h, d);
+    activeGroupTarget.add(b);
     collisionSystem.addBox(x, z, w, d, 60);
     return b;
   };
@@ -47,7 +72,7 @@ export function buildInteriors({
   const addFlat = (w, h, tex, x, y, z, ry = 0) => {
     const m = makeMesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), x, y, z, false);
     m.rotation.y = ry;
-    scene.add(m);
+    activeGroupTarget.add(m);
     return m;
   };
 
@@ -422,7 +447,7 @@ export function buildInteriors({
   interactionSystem.addSpot({ x: MX - 8, z: MZ + 3, r: 3, label: '[E] Buy vegetables', fn: callbacks.openMandi });
 
   // =====================================
-  // 4. GOVERNMENT HOSPITAL (172, -127)
+  // 4. GOVERNMENT HOSPITAL (172, -127) — Exterior immediate, Interior lazy-streamed
   // =====================================
   addShell(172, -127, 16, 50, 5, 0xf2f0ea, 'x', 1, -127, 'Government Hospital');
   scene.add(makeMesh(new THREE.BoxGeometry(16, 9, 50), makeMat(0xf2f0ea), 172, 9.5, -127));
@@ -446,42 +471,44 @@ export function buildInteriors({
     makeMesh(new THREE.CylinderGeometry(0.12, 0.12, 4.2, 6), makeMat(0x888888), 183.6, 2.1, -115.5),
     makeMesh(new THREE.CylinderGeometry(0.12, 0.12, 4.2, 6), makeMat(0x888888), 183.6, 2.1, -104.5)
   );
-  pwallX(164, 180, -140, 170, 173, 5);
-  pwallX(164, 180, -112, 170, 173, 5);
-  addFurn(176.5, -131.5, 1.2, 6, 1.1, 0x8a5a2b);
-  [-122, -120, -118, -116].forEach((z) => {
-    addFurn(174.5, z, 0.6, 0.6, 0.5, 0x2a5aa8);
-    addFurn(171.5, z, 0.6, 0.6, 0.5, 0x2a5aa8);
-    callbacks.addSeat(174.5, z, PI2, 0.5, '[E] Sit on chair');
-  });
-  [
-    [166.5, -148],
-    [166.5, -143.5],
-    [176, -148],
-    [176, -143.5],
-  ].forEach(([x, z]) => {
-    addFurn(x, z, 2, 1, 0.6, 0xf2f2f2);
-    scene.add(makeMesh(new THREE.BoxGeometry(1.9, 0.1, 0.95), makeMat(0x2a7ac0), x, 0.7, z, false));
-    interactionSystem.prependSpot({
-      x,
-      z,
-      r: 2.2,
-      label: '[E] Lie on hospital bed',
-      fn: () => callbacks.sitDown({ x, z, face: 0, y: 0.7, lie: true, out: PI2 }),
-    });
-  });
-  addFurn(176, -106, 2, 1, 0.9, 0x6b4a2b);
-  addFurn(166, -106, 2, 1, 0.6, 0xf2f2ee);
-  npcManager.spawnStaticPerson(0xf2f2f2, 0xf2efe8, 0x8d5a3b, 178.3, 0, -131.5, -PI2);
-  npcManager.spawnStaticPerson(0xf2f2f2, 0xf2efe8, 0x8d5a3b, 172, 0, -146, 0);
-  npcManager.spawnStaticPerson(0x2a7ac0, 0xf2efe8, 0x8d5a3b, 174, 0, -108, PI2);
-  npcManager.spawnStaticPerson(0xc0392b, 0x333a4a, 0xb98462, 174.5, -0.35, -120, PI2, true);
   addPL(172, 4, -138, 28, 1);
   addPL(172, 4, -116, 28, 1);
   interactionSystem.addSpot({ x: 174.8, z: -131.5, r: 2.4, label: '[E] Reception desk', fn: callbacks.openHospital });
+  registerLazyInterior('hospital_int', 172, -127, (g) => {
+    pwallX(164, 180, -140, 170, 173, 5);
+    pwallX(164, 180, -112, 170, 173, 5);
+    addFurn(176.5, -131.5, 1.2, 6, 1.1, 0x8a5a2b);
+    [-122, -120, -118, -116].forEach((z) => {
+      addFurn(174.5, z, 0.6, 0.6, 0.5, 0x2a5aa8);
+      addFurn(171.5, z, 0.6, 0.6, 0.5, 0x2a5aa8);
+      callbacks.addSeat(174.5, z, PI2, 0.5, '[E] Sit on chair');
+    });
+    [
+      [166.5, -148],
+      [166.5, -143.5],
+      [176, -148],
+      [176, -143.5],
+    ].forEach(([x, z]) => {
+      addFurn(x, z, 2, 1, 0.6, 0xf2f2f2);
+      g.add(makeMesh(new THREE.BoxGeometry(1.9, 0.1, 0.95), makeMat(0x2a7ac0), x, 0.7, z, false));
+      interactionSystem.prependSpot({
+        x,
+        z,
+        r: 2.2,
+        label: '[E] Lie on hospital bed',
+        fn: () => callbacks.sitDown({ x, z, face: 0, y: 0.7, lie: true, out: PI2 }),
+      });
+    });
+    addFurn(176, -106, 2, 1, 0.9, 0x6b4a2b);
+    addFurn(166, -106, 2, 1, 0.6, 0xf2f2ee);
+    npcManager.spawnStaticPerson(0xf2f2f2, 0xf2efe8, 0x8d5a3b, 178.3, 0, -131.5, -PI2);
+    npcManager.spawnStaticPerson(0xf2f2f2, 0xf2efe8, 0x8d5a3b, 172, 0, -146, 0);
+    npcManager.spawnStaticPerson(0x2a7ac0, 0xf2efe8, 0x8d5a3b, 174, 0, -108, PI2);
+    npcManager.spawnStaticPerson(0xc0392b, 0x333a4a, 0xb98462, 174.5, -0.35, -120, PI2, true);
+  });
 
   // =====================================
-  // 5. GOVERNMENT SCHOOL (172, -66)
+  // 5. GOVERNMENT SCHOOL (172, -66) — Exterior immediate, Classrooms lazy-streamed
   // =====================================
   addShell(172, -66, 16, 30, 6, 0xd9a850, 'x', 1, -66, 'Government School');
   addWindows(172, -66, 16, 30, 6, 1, 1, 6);
@@ -494,56 +521,58 @@ export function buildInteriors({
   ].forEach(([c, y]) => {
     scene.add(makeMesh(new THREE.PlaneGeometry(1.6, 0.5), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }), 183.2, y, -58, false));
   });
-  pwallX(164, 180, -68, 170, 173.5, 6);
-  pwallX(164, 180, -64, 170, 173.5, 6);
-  for (let c = 0; c < 4; c++) {
-    for (const z of [-77, -74, -71, -61, -58, -55]) {
-      addFurn(167 + c * 3.2, z, 0.9, 0.6, 0.75, 0x8a5a2b);
-    }
-  }
-  [[-74.5], [-57.5]].forEach(([z]) => {
-    addFlat(
-      5,
-      1.6,
-      createCanvasTexture(250, 80, (g, w) => {
-        g.fillStyle = '#1f4a2f';
-        g.fillRect(0, 0, w, 80);
-        g.fillStyle = '#eee';
-        g.font = '700 34px Mukta,sans-serif';
-        g.textAlign = 'center';
-        g.fillText(z < -66 ? 'गणित' : 'English', w / 2, 52);
-      }),
-      164.45,
-      2.2,
-      z,
-      PI2
-    );
-    npcManager.spawnStaticPerson(0x6a4a8a, 0x2a2f3a, 0xa5703f, 165.8, 0, z, PI2);
-  });
-  [
-    [167, -77],
-    [170.2, -74],
-    [173.4, -71],
-    [167, -61],
-    [176.6, -58],
-    [170.2, -55],
-  ].forEach(([x, z], i) => {
-    npcManager.spawnStaticPerson([0xc0392b, 0x2980b9, 0x27ae60, 0x8e44ad, 0xf1c40f, 0x7f8c8d][i], 0x2a3a5a, 0x8d5a3b, x + 0.9, -0.3, z, -PI2, true);
-  });
   addPL(172, 5, -74, 24, 1);
   addPL(172, 5, -58, 24, 1);
-  [
-    [165.8, -74.5, 'Maths teacher'],
-    [165.8, -57.5, 'English teacher'],
-  ].forEach(([x, z, n]) =>
-    interactionSystem.addSpot({
-      x: x + 1.6,
-      z,
-      r: 2,
-      label: `[E] Talk to ${n}`,
-      fn: () => callbacks.toast(`${n}: “Sit down, beta. Today’s lesson is about the city and its history.”`),
-    })
-  );
+  registerLazyInterior('school_int', 172, -66, () => {
+    pwallX(164, 180, -68, 170, 173.5, 6);
+    pwallX(164, 180, -64, 170, 173.5, 6);
+    for (let c = 0; c < 4; c++) {
+      for (const z of [-77, -74, -71, -61, -58, -55]) {
+        addFurn(167 + c * 3.2, z, 0.9, 0.6, 0.75, 0x8a5a2b);
+      }
+    }
+    [[-74.5], [-57.5]].forEach(([z]) => {
+      addFlat(
+        5,
+        1.6,
+        createCanvasTexture(250, 80, (g, w) => {
+          g.fillStyle = '#1f4a2f';
+          g.fillRect(0, 0, w, 80);
+          g.fillStyle = '#eee';
+          g.font = '700 34px Mukta,sans-serif';
+          g.textAlign = 'center';
+          g.fillText(z < -66 ? 'गणित' : 'English', w / 2, 52);
+        }),
+        164.45,
+        2.2,
+        z,
+        PI2
+      );
+      npcManager.spawnStaticPerson(0x6a4a8a, 0x2a2f3a, 0xa5703f, 165.8, 0, z, PI2);
+    });
+    [
+      [167, -77],
+      [170.2, -74],
+      [173.4, -71],
+      [167, -61],
+      [176.6, -58],
+      [170.2, -55],
+    ].forEach(([x, z], i) => {
+      npcManager.spawnStaticPerson([0xc0392b, 0x2980b9, 0x27ae60, 0x8e44ad, 0xf1c40f, 0x7f8c8d][i], 0x2a3a5a, 0x8d5a3b, x + 0.9, -0.3, z, -PI2, true);
+    });
+    [
+      [165.8, -74.5, 'Maths teacher'],
+      [165.8, -57.5, 'English teacher'],
+    ].forEach(([x, z, n]) =>
+      interactionSystem.addSpot({
+        x: x + 1.6,
+        z,
+        r: 2,
+        label: `[E] Talk to ${n}`,
+        fn: () => callbacks.toast(`${n}: “Sit down, beta. Today’s lesson is about the city and its history.”`),
+      })
+    );
+  });
 
   // =====================================
   // 6. CITY BANK (172, 18)
@@ -568,34 +597,36 @@ export function buildInteriors({
   addPL(172, 5, 18, 24, 1);
 
   // =====================================
-  // 7. CITY MALL (219, -125)
+  // 7. CITY MALL (219, -125) — Exterior immediate, Interior lazy-streamed
   // =====================================
   addShell(219, -125, 36, 50, 5, 0x4a5a70, 'x', -1, -125, 'City Mall');
   scene.add(makeMesh(new THREE.BoxGeometry(36, 11, 50), makeMat(0x4a5a70), 219, 10.5, -125));
   addWindows(219, -125, 36, 50, 16, -1, 4, 10);
   addBoard('सिटी मॉल', 200.9, 14.3, -125, -PI2, 20, 3, '#7a2a8a', '#fff');
-  [229, 233].forEach((x) =>
-    [-140, -132, -124].forEach((z) => {
-      addFurn(x, z, 1.4, 1.4, 0.8, 0xd8c8a8);
-      callbacks.addSeat(x, z - 1.4, 0, 0.5, '[E] Sit at food court');
-      callbacks.addSeat(x, z + 1.4, Math.PI, 0.5, '[E] Sit at food court');
-    })
-  );
-  addFurn(206, -147, 5, 1, 1.1, 0x7a2a8a);
-  addBoard('कपड़ों की दुकान', 206, 4, -149.75, 0, 5, 1, '#7a2a8a', '#fff');
-  interactionSystem.addSpot({ x: 206, z: -144.8, r: 2, label: '[E] Shop for clothes', fn: callbacks.openWardrobe });
-
-  addFurn(230, -102, 6, 1, 1.1, 0xe8741a);
-  addBoard('फूड कोर्ट', 230, 4, -100.25, Math.PI, 6, 1, '#e8741a', '#fff');
-  interactionSystem.addSpot({ x: 230, z: -104.4, r: 2, label: '[E] Order food', fn: callbacks.openFood });
-  addATM(236.4, -112, -1, 0);
-  npcManager.spawnStaticPerson(0x7a2a8a, 0x2a2f3a, 0x8d5a3b, 206, 0, -148.2, 0);
-  npcManager.spawnStaticPerson(0xe8741a, 0x2a2f3a, 0x8d5a3b, 230, 0, -100.8, Math.PI);
   addPL(212, 4, -125, 30, 1);
   addPL(228, 4, -125, 30, 1);
+  registerLazyInterior('city_mall_int', 219, -125, () => {
+    [229, 233].forEach((x) =>
+      [-140, -132, -124].forEach((z) => {
+        addFurn(x, z, 1.4, 1.4, 0.8, 0xd8c8a8);
+        callbacks.addSeat(x, z - 1.4, 0, 0.5, '[E] Sit at food court');
+        callbacks.addSeat(x, z + 1.4, Math.PI, 0.5, '[E] Sit at food court');
+      })
+    );
+    addFurn(206, -147, 5, 1, 1.1, 0x7a2a8a);
+    addBoard('कपड़ों की दुकान', 206, 4, -149.75, 0, 5, 1, '#7a2a8a', '#fff');
+    interactionSystem.addSpot({ x: 206, z: -144.8, r: 2, label: '[E] Shop for clothes', fn: callbacks.openWardrobe });
+
+    addFurn(230, -102, 6, 1, 1.1, 0xe8741a);
+    addBoard('फूड कोर्ट', 230, 4, -100.25, Math.PI, 6, 1, '#e8741a', '#fff');
+    interactionSystem.addSpot({ x: 230, z: -104.4, r: 2, label: '[E] Order food', fn: callbacks.openFood });
+    addATM(236.4, -112, -1, 0);
+    npcManager.spawnStaticPerson(0x7a2a8a, 0x2a2f3a, 0x8d5a3b, 206, 0, -148.2, 0);
+    npcManager.spawnStaticPerson(0xe8741a, 0x2a2f3a, 0x8d5a3b, 230, 0, -100.8, Math.PI);
+  });
 
   // =====================================
-  // 8. CITY CINEMA (219, -66)
+  // 8. CITY CINEMA (219, -66) — Exterior immediate, Auditorium lazy-streamed
   // =====================================
   addShell(219, -66, 30, 28, 6, 0x5a2a3a, 'x', -1, -66, 'City Cinema');
   scene.add(makeMesh(new THREE.BoxGeometry(30, 6, 28), makeMat(0x5a2a3a), 219, 9, -66));
@@ -625,96 +656,121 @@ export function buildInteriors({
     makeMesh(new THREE.BoxGeometry(1, 10, 1), makeMat(0xff3a6a, { emissive: 0xff3a6a, emissiveIntensity: 1.2 }), 201.5, 5, -53),
     makeMesh(new THREE.BoxGeometry(3, 0.3, 14), makeMat(0xdddddd), 199.2, 6.6, -66)
   );
-
-  pwallZ(213.5, -80, -52, -67.5, -64.5, 6, 0x5a2a3a);
-  addFurn(207.5, -73, 1, 6, 1.1, 0x8a2b3a);
-  addFurn(207.5, -59, 1, 6, 1.1, 0xe8741a);
-  npcManager.spawnStaticPerson(0x8a2b3a, 0x2a2f3a, 0x8d5a3b, 206.4, 0, -73, PI2);
-  npcManager.spawnStaticPerson(0xe8741a, 0x2a2f3a, 0x8d5a3b, 206.4, 0, -59, PI2);
-
-  interactionSystem.addSpot({
-    x: 209.6,
-    z: -73,
-    r: 1.8,
-    label: '[E] Buy cinema ticket',
-    fn: callbacks.openCinemaTicket,
-  });
-  interactionSystem.addSpot({
-    x: 209.6,
-    z: -59,
-    r: 1.8,
-    label: '[E] Order popcorn',
-    fn: callbacks.openFood,
-  });
+  addPL(209, 4, -66, 22, 1);
+  addPL(226, 4, -66, 22, 1);
 
   const scrCanvas = document.createElement('canvas');
   scrCanvas.width = 320;
   scrCanvas.height = 180;
   const sg = scrCanvas.getContext('2d');
   const scrTex = new THREE.CanvasTexture(scrCanvas);
-  addFlat(10, 5.6, scrTex, 233.6, 3.4, -66, -PI2);
 
-  for (let i = 0; i < 4; i++) {
-    for (let k = 0; k < 9; k++) {
-      const x = 217 + i * 3;
-      const z = -76 + k * 2.4;
-      scene.add(
-        makeMesh(new THREE.BoxGeometry(0.7, 0.5, 0.7), makeMat(0x9a1f2a), x, 0.25, z, false),
-        makeMesh(new THREE.BoxGeometry(0.15, 0.7, 0.7), makeMat(0x7a1620), x - 0.35, 0.7, z, false)
-      );
-      interactionSystem.addSpot({
-        x,
-        z,
-        r: 1,
-        label: '[E] Take a seat',
-        fn: () => callbacks.watchCinema(x, z),
-      });
+  registerLazyInterior('city_cinema_int', 219, -66, (g) => {
+    pwallZ(213.5, -80, -52, -67.5, -64.5, 6, 0x5a2a3a);
+    addFurn(207.5, -73, 1, 6, 1.1, 0x8a2b3a);
+    addFurn(207.5, -59, 1, 6, 1.1, 0xe8741a);
+    npcManager.spawnStaticPerson(0x8a2b3a, 0x2a2f3a, 0x8d5a3b, 206.4, 0, -73, PI2);
+    npcManager.spawnStaticPerson(0xe8741a, 0x2a2f3a, 0x8d5a3b, 206.4, 0, -59, PI2);
+
+    interactionSystem.addSpot({
+      x: 209.6,
+      z: -73,
+      r: 1.8,
+      label: '[E] Buy cinema ticket',
+      fn: callbacks.openCinemaTicket,
+    });
+    interactionSystem.addSpot({
+      x: 209.6,
+      z: -59,
+      r: 1.8,
+      label: '[E] Order popcorn',
+      fn: callbacks.openFood,
+    });
+
+    addFlat(10, 5.6, scrTex, 233.6, 3.4, -66, -PI2);
+    const seatGeo = new THREE.BoxGeometry(0.7, 0.5, 0.7);
+    const backGeo = new THREE.BoxGeometry(0.15, 0.7, 0.7);
+    const seatMat = makeMat(0x9a1f2a);
+    const backMat = makeMat(0x7a1620);
+    for (let i = 0; i < 4; i++) {
+      for (let k = 0; k < 9; k++) {
+        const x = 217 + i * 3;
+        const z = -76 + k * 2.4;
+        g.add(
+          makeMesh(seatGeo, seatMat, x, 0.25, z, false),
+          makeMesh(backGeo, backMat, x - 0.35, 0.7, z, false)
+        );
+        interactionSystem.addSpot({
+          x,
+          z,
+          r: 1,
+          label: '[E] Take a seat',
+          fn: () => callbacks.watchCinema(x, z),
+        });
+      }
     }
-  }
-  addPL(209, 4, -66, 22, 1);
-  addPL(226, 4, -66, 22, 1);
+  });
 
   // =====================================
-  // 9. AIRPORT TERMINAL (0, 238)
+  // 9. AIRPORT TERMINAL (0, 238) — Exterior shell immediate, Counters & Lounges lazy-streamed
   // =====================================
   addShell(0, 238, 70, 16, 9, 0xd8d4cc, 'z', -1, 0, 'Airport Terminal');
-  [-24, -16, -8, 8, 16, 24].forEach((x) => {
-    addFurn(x, 236.5, 5, 1, 1.1, 0x6b4a2b);
-    npcManager.spawnStaticPerson(0x1f4e8c, 0x2a2f3a, 0x8d5a3b, x, 0, 238, Math.PI);
-  });
-  [-10, 0, 10].forEach((x) => {
-    addFurn(x, 233, 3.4, 0.6, 0.5, 0x3a4a6a);
-    callbacks.addSeat(x - 0.8, 233, 0, 0.5, '[E] Sit in waiting area');
-    callbacks.addSeat(x + 0.8, 233, 0, 0.5, '[E] Sit in waiting area');
-  });
-  addFlat(
-    12,
-    3,
-    createCanvasTexture(240, 60, (g, w, h) => {
-      g.fillStyle = '#0b1a33';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = '#ffd070';
-      g.font = '700 18px Mukta,sans-serif';
-      g.fillText('प्रस्थान / DEPARTURES', 12, 22);
-      g.fillStyle = '#fff';
-      g.font = '600 14px Inter,sans-serif';
-      g.fillText('AI-101  Delhi   09:30   Gate 1', 12, 40);
-      g.fillText('6E-204  Chandigarh   11:05   Gate 2', 12, 54);
-    }),
-    0,
-    5,
-    245.7,
-    Math.PI
-  );
-  addATM(-30, 245.4, 0, -1);
-  npcManager.spawnStaticPerson(0x333333, 0x2a2f3a, 0x8d5a3b, 4, 0, 232, 0);
-  npcManager.spawnStaticPerson(0x333333, 0x2a2f3a, 0x8d5a3b, -30, 0, 242, Math.PI);
   addPL(-20, 7, 238, 40, 1);
   addPL(20, 7, 238, 40, 1);
+  registerLazyInterior('airport_int', 0, 238, () => {
+    [-24, -16, -8, 8, 16, 24].forEach((x) => {
+      addFurn(x, 236.5, 5, 1, 1.1, 0x6b4a2b);
+      npcManager.spawnStaticPerson(0x1f4e8c, 0x2a2f3a, 0x8d5a3b, x, 0, 238, Math.PI);
+    });
+    [-10, 0, 10].forEach((x) => {
+      addFurn(x, 233, 3.4, 0.6, 0.5, 0x3a4a6a);
+      callbacks.addSeat(x - 0.8, 233, 0, 0.5, '[E] Sit in waiting area');
+      callbacks.addSeat(x + 0.8, 233, 0, 0.5, '[E] Sit in waiting area');
+    });
+    addFlat(
+      12,
+      3,
+      createCanvasTexture(240, 60, (g, w, h) => {
+        g.fillStyle = '#0b1a33';
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = '#ffd070';
+        g.font = '700 18px Mukta,sans-serif';
+        g.fillText('प्रस्थान / DEPARTURES', 12, 22);
+        g.fillStyle = '#fff';
+        g.font = '600 14px Inter,sans-serif';
+        g.fillText('AI-101  Delhi   09:30   Gate 1', 12, 40);
+        g.fillText('6E-204  Chandigarh   11:05   Gate 2', 12, 54);
+      }),
+      0,
+      5,
+      245.7,
+      Math.PI
+    );
+    addATM(-30, 245.4, 0, -1);
+    npcManager.spawnStaticPerson(0x333333, 0x2a2f3a, 0x8d5a3b, 4, 0, 232, 0);
+    npcManager.spawnStaticPerson(0x333333, 0x2a2f3a, 0x8d5a3b, -30, 0, 242, Math.PI);
+  });
+
+  const updateInteriors = (px, pz) => {
+    for (let i = 0; i < lazyInteriors.length; i++) {
+      const item = lazyInteriors[i];
+      const d = Math.hypot(px - item.cx, pz - item.cz);
+      if (!item.loaded && d < 105) {
+        item.loaded = true;
+        item.group = item.hydrate();
+        scene.add(item.group);
+      }
+      if (item.loaded && item.group) {
+        item.group.visible = d < 130;
+      }
+    }
+  };
 
   return {
     rooms,
     pointLights,
+    lazyInteriors,
+    updateInteriors,
     cinemaScreen: {
       canvas: scrCanvas,
       ctx: sg,

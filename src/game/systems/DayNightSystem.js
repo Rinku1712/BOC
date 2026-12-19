@@ -15,13 +15,21 @@ export class DayNightSystem {
     this.duskColor = new THREE.Color(0xf28f52);
     this.rainColor = new THREE.Color(0x6b7685);
     this.tempSunColor = new THREE.Color();
+    this._sunHotColor = new THREE.Color(0xfff2c0);
+    this._sunSunsetColor = new THREE.Color(0xff7a30);
+    this._moonGlintColor = new THREE.Color(0xc4dcff);
+    this._envZenith = new THREE.Color();
+    this._envHorizon = new THREE.Color();
+    this._envGround = new THREE.Color();
+    this._whiteColor = new THREE.Color(0xffffff);
+    this._nightGroundColor = new THREE.Color(0x0a0d16);
 
-    this.scene.fog = new THREE.Fog(0x88c2f2, 140, 620);
+    this.scene.fog = new THREE.Fog(0x88c2f2, 110, 360);
 
     this.hemiLight = new THREE.HemisphereLight(0xcce2ff, 0x455436, 0.72);
     this.sunLight = new THREE.DirectionalLight(0xfff4dc, 1.35);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.castShadow = false;
+    this.sunLight.shadow.mapSize.set(512, 512);
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.03;
     Object.assign(this.sunLight.shadow.camera, {
@@ -64,26 +72,7 @@ export class DayNightSystem {
     this.envSourceTex = null;
     this.lastEnvMinute = -999;
     this.lastEnvRain = null;
-    this.reflectionQuality = 'high';
-    if (gl && typeof THREE.PMREMGenerator === 'function' && typeof document !== 'undefined') {
-      try {
-        this.pmrem = new THREE.PMREMGenerator(gl);
-        this.pmrem.compileEquirectangularShader();
-        const c = document.createElement('canvas');
-        c.width = 128;
-        c.height = 64;
-        const ctx = c.getContext?.('2d');
-        if (ctx) {
-          this.envCanvas = c;
-          this.envCtx = ctx;
-          this.envSourceTex = new THREE.CanvasTexture(c);
-          this.envSourceTex.mapping = THREE.EquirectangularReflectionMapping;
-          this.envSourceTex.colorSpace = THREE.SRGBColorSpace;
-        }
-      } catch {
-        this.pmrem = null;
-      }
-    }
+    this.reflectionQuality = 'low';
 
     // Stars
     const rnd = createSeededRandom(42);
@@ -159,11 +148,37 @@ export class DayNightSystem {
     }
   }
 
-  setReflectionQuality(quality = 'high') {
+  setReflectionQuality(quality = 'low') {
     this.reflectionQuality = quality;
-    if (quality === 'low' && this.scene.environment) {
-      this.scene.environment = null;
+    if (quality === 'low') {
+      if (this.scene.environment) this.scene.environment = null;
+      return;
     }
+    if (!this.pmrem && this.gl && typeof THREE.PMREMGenerator === 'function' && typeof document !== 'undefined') {
+      try {
+        this.pmrem = new THREE.PMREMGenerator(this.gl);
+        this.pmrem.compileEquirectangularShader();
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 64;
+        const ctx = c.getContext?.('2d');
+        if (ctx) {
+          this.envCanvas = c;
+          this.envCtx = ctx;
+          this.envSourceTex = new THREE.CanvasTexture(c);
+          this.envSourceTex.mapping = THREE.EquirectangularReflectionMapping;
+          this.envSourceTex.colorSpace = THREE.SRGBColorSpace;
+        }
+      } catch {
+        this.pmrem = null;
+      }
+    }
+  }
+
+  dispose() {
+    if (this.envTex) this.envTex.dispose();
+    if (this.envSourceTex) this.envSourceTex.dispose();
+    if (this.pmrem) this.pmrem.dispose();
   }
 
   updateEnvironmentMap(minutesOfDay, dy, dx, day, isRain) {
@@ -184,9 +199,9 @@ export class DayNightSystem {
     const g = this.envCtx;
     const w = this.envCanvas.width;
     const h = this.envCanvas.height;
-    const zenith = this.skyColor.clone().multiplyScalar(0.82);
-    const horizon = this.skyColor.clone().lerp(new THREE.Color(0xffffff), 0.14 * day);
-    const ground = new THREE.Color(0x283024).lerp(new THREE.Color(0x0a0d16), 1 - day);
+    const zenith = this._envZenith.copy(this.skyColor).multiplyScalar(0.82);
+    const horizon = this._envHorizon.copy(this.skyColor).lerp(this._whiteColor, 0.14 * day);
+    const ground = this._envGround.setHex(0x283024).lerp(this._nightGroundColor, 1 - day);
 
     const grad = g.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#' + zenith.getHexString());
@@ -267,7 +282,7 @@ export class DayNightSystem {
     this.sunMesh.position.set(camPos.x + dx * 420, camPos.y + dy * 370, camPos.z + 65);
     this.haloMesh.position.copy(this.sunMesh.position);
     this.sunMesh.visible = this.haloMesh.visible = dy > -0.08;
-    this.tempSunColor.setHex(0xfff2c0).lerp(new THREE.Color(0xff7a30), 1 - Math.min(1, Math.abs(dy) * 3));
+    this.tempSunColor.copy(this._sunHotColor).lerp(this._sunSunsetColor, 1 - Math.min(1, Math.abs(dy) * 3));
     this.sunMesh.material.color.copy(this.tempSunColor);
     this.haloMesh.material.color.copy(this.tempSunColor);
 
@@ -293,7 +308,7 @@ export class DayNightSystem {
       const rainFade = isRain ? 0.25 : 1;
 
       water.lakeGlintMat.opacity = Math.min(0.62, bodyHeight * 0.72) * rainFade;
-      water.lakeGlintMat.color.copy(sunActive ? this.tempSunColor : new THREE.Color(0xc4dcff));
+      water.lakeGlintMat.color.copy(sunActive ? this.tempSunColor : this._moonGlintColor);
 
       water.lakeGlint.rotation.z = -yaw;
       water.lakeGlint.position.set(LAKE_CENTER.x + bx * 14, 0.17, LAKE_CENTER.z + bz * 14);

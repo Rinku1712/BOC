@@ -266,29 +266,34 @@ export class TrafficManager {
     const cullSq = Math.max(210, this.vehicleCullDist) ** 2;
 
     // AI 1 on z = 44 (never despawn/hide right in front of the player)
-    this.ai.forEach((a, i) => {
+    const aiArr = this.ai;
+    for (let i = 0; i < aiArr.length; i++) {
+      const a = aiArr[i];
+      const dSqCur = (a.c.position.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
       if ((i % 10) / 10 >= this.trafficDensity) {
-        const dSqCur = (a.c.position.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
         if (!a.c.visible || dSqCur > 145 * 145) {
           a.c.visible = false;
-          return;
+          continue;
         }
       }
       let tgt = 9;
-      const xb = a.dir > 0 ? -166 : -143;
-      const dB = (xb - a.x) * a.dir;
-      if (barClosed && dB > -0.5 && dB < 30) tgt = Math.min(tgt, Math.max(0, dB - 2) * 0.5);
+      if (dSqCur < cullSq) {
+        const xb = a.dir > 0 ? -166 : -143;
+        const dB = (xb - a.x) * a.dir;
+        if (barClosed && dB > -0.5 && dB < 30) tgt = Math.min(tgt, Math.max(0, dB - 2) * 0.5);
 
-      const xl = a.dir > 0 ? -9 : 9;
-      const dL = (xl - a.x) * a.dir;
-      if (ewLight !== 'G' && dL > -0.5 && dL < 18) tgt = Math.min(tgt, Math.max(0, dL - 1.5) * 0.9);
+        const xl = a.dir > 0 ? -9 : 9;
+        const dL = (xl - a.x) * a.dir;
+        if (ewLight !== 'G' && dL > -0.5 && dL < 18) tgt = Math.min(tgt, Math.max(0, dL - 1.5) * 0.9);
 
-      this.ai.forEach((b) => {
-        if (b !== a && b.dir === a.dir && b.c.visible) {
-          const g = (b.x - a.x) * a.dir;
-          if (g > 0 && g < 14) tgt = Math.min(tgt, Math.max(0, g - 8) * 0.8);
+        for (let j = 0; j < aiArr.length; j++) {
+          const b = aiArr[j];
+          if (b !== a && b.dir === a.dir && b.c.visible) {
+            const g = (b.x - a.x) * a.dir;
+            if (g > 0 && g < 14) tgt = Math.min(tgt, Math.max(0, g - 8) * 0.8);
+          }
         }
-      });
+      }
 
       a.v += (tgt - a.v) * Math.min(1, dt * 2.5);
       a.x += a.dir * a.v * dt;
@@ -296,34 +301,40 @@ export class TrafficManager {
       if (a.x < -230) a.x = 240;
       a.c.position.x = a.x;
       a.c.visible = (a.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2 <= cullSq;
-    });
+    }
 
     // AI 2 on secondary roads (never blink cars out inside 145m player view)
     const rush = (player.t > 480 && player.t < 600) || (player.t > 1020 && player.t < 1140);
     const dens = (rush ? 1 : player.t < 330 || player.t > 1260 ? 0.35 : 0.7) * this.trafficDensity;
-    this.ai2.forEach((a, i) => {
+    const ai2Arr = this.ai2;
+    for (let i = 0; i < ai2Arr.length; i++) {
+      const a = ai2Arr[i];
       const dSqCur = (a.x - player.x) ** 2 + (a.z - player.z) ** 2;
       if ((i % 10) / 10 >= dens) {
         if (!a.c.visible || dSqCur > 145 * 145) {
           a.c.visible = false;
-          return;
+          continue;
         }
       }
       let tg = a.sp * (rush ? 0.6 : 1);
-      [-88, 88].forEach((xi) => {
-        const dL = (xi - a.dir * 8 - a.x) * a.dir;
-        if (ewLight !== 'G' && dL > -0.5 && dL < 16) tg = Math.min(tg, Math.max(0, dL - 1.5) * 0.9);
-      });
-      this.ai2.forEach((b) => {
-        if (b !== a && b.dir === a.dir && b.z === a.z && b.c.visible) {
-          const g = (b.x - a.x) * a.dir;
-          if (g > 0 && g < 14) tg = Math.min(tg, Math.max(0, g - 8) * 0.8);
+      if (dSqCur < cullSq) {
+        for (let k = -1; k <= 1; k += 2) {
+          const xi = k * 88;
+          const dL = (xi - a.dir * 8 - a.x) * a.dir;
+          if (ewLight !== 'G' && dL > -0.5 && dL < 16) tg = Math.min(tg, Math.max(0, dL - 1.5) * 0.9);
         }
-      });
-      if (drivingCar) {
-        const dx = (drivingCar.position.x - a.x) * a.dir;
-        const dz = Math.abs(drivingCar.position.z - a.z);
-        if (dx > 0 && dx < 12 && dz < 3) tg = Math.min(tg, Math.max(0, dx - 6) * 0.7);
+        for (let j = 0; j < ai2Arr.length; j++) {
+          const b = ai2Arr[j];
+          if (b !== a && b.dir === a.dir && b.z === a.z && b.c.visible) {
+            const g = (b.x - a.x) * a.dir;
+            if (g > 0 && g < 14) tg = Math.min(tg, Math.max(0, g - 8) * 0.8);
+          }
+        }
+        if (drivingCar) {
+          const dx = (drivingCar.position.x - a.x) * a.dir;
+          const dz = Math.abs(drivingCar.position.z - a.z);
+          if (dx > 0 && dx < 12 && dz < 3) tg = Math.min(tg, Math.max(0, dx - 6) * 0.7);
+        }
       }
       a.v += (tg - a.v) * Math.min(1, dt * 2.5);
       a.x += a.dir * a.v * dt;
@@ -333,7 +344,7 @@ export class TrafficManager {
       if (a.x < minX) a.x = mxx;
       a.c.position.x = a.x;
       a.c.visible = (a.x - player.x) ** 2 + (a.z - player.z) ** 2 <= cullSq;
-    });
+    }
 
     // Scheduled buses
     this.buses.forEach((b) => {
@@ -384,17 +395,22 @@ export class TrafficManager {
         b.c.rotation.y = b.h;
       }
 
-      const ph = b.s === 'dwell' ? (b.t > b.dw - 7 ? 1 : 2) : 0;
-      const door = b.c.userData?.doorPivot;
-      if (door) {
-        const tgtDoorAngle = b.s === 'dwell' && b.t > 1.2 ? -1.18 : 0;
-        door.rotation.y += (tgtDoorAngle - door.rotation.y) * Math.min(1, dt * 6);
+      const busDistSq = (b.c.position.x - player.x) ** 2 + (b.c.position.z - player.z) ** 2;
+      b.c.visible = busDistSq <= cullSq;
+      if (b.c.visible) {
+        const ph = b.s === 'dwell' ? (b.t > b.dw - 7 ? 1 : 2) : 0;
+        const door = b.c.userData?.doorPivot;
+        if (door) {
+          const tgtDoorAngle = b.s === 'dwell' && b.t > 1.2 ? -1.18 : 0;
+          door.rotation.y += (tgtDoorAngle - door.rotation.y) * Math.min(1, dt * 6);
+        }
+        b.pax.forEach((p) => this.npcManager.stepStationPassenger(p, ph, dt));
       }
-      b.pax.forEach((p) => this.npcManager.stepStationPassenger(p, ph, dt));
     });
 
     // Flyover elevated traffic (smooth ramp climb, flat deck cruise, ramp descent)
-    this.flyoverCars.forEach((f) => {
+    for (let fi = 0; fi < this.flyoverCars.length; fi++) {
+      const f = this.flyoverCars[fi];
       const fo = f.fo;
       let speed = f.sp;
       if (drivingCar && Math.abs((drivingCar.position.y || 0) - (f.c.position.y || 0)) < 2.4) {
@@ -429,9 +445,10 @@ export class TrafficManager {
         f.c.position.set(fo.crossCenter + f.laneOff, y, f.s);
       }
       f.c.rotation.x = pitch;
-    });
+      f.c.visible = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2 <= cullSq;
+    }
 
-    // Hit checks & vehicle bumps when driving (height-aware so flyover & underpass don't collide)
+    // Hit checks & vehicle bumps when driving (height-aware, zero per-frame array allocations)
     if (drivingCar) {
       const u = drivingCar.userData;
       const carY = drivingCar.position.y || 0;
@@ -441,10 +458,12 @@ export class TrafficManager {
         const fz = Math.cos(u.h);
         const cx = drivingCar.position.x + fx * u.T.l * 0.35;
         const cz = drivingCar.position.z + fz * u.T.l * 0.35;
-        this.npcManager.getAllHittablePedestrians().forEach((n) => {
-          if (n.down || !n.o.g.visible) return;
+        const peds = this.npcManager.getAllHittablePedestrians();
+        for (let pi = 0; pi < peds.length; pi++) {
+          const n = peds[pi];
+          if (n.down || !n.o.g.visible) continue;
           const g = n.o.g;
-          if (Math.abs((g.position.y || 0) - carY) > 2.2) return;
+          if (Math.abs((g.position.y || 0) - carY) > 2.2) continue;
           if (Math.hypot(g.position.x - cx, g.position.z - cz) < u.T.w * 0.5 + 0.9) {
             n.down = true;
             n.fatal = sp > 13;
@@ -454,17 +473,12 @@ export class TrafficManager {
             u.v *= 0.6;
             this.triggerIncident(player, g.position.x, g.position.z, n.fatal, n, toast);
           }
-        });
+        }
       }
 
-      if (Math.abs(u.v) >= 1) {
-        [
-          ...this.vehicleManager.cars.filter((c) => c !== drivingCar),
-          ...this.ai.map((a) => a.c),
-          ...this.ai2.filter((a) => a.c.visible).map((a) => a.c),
-          ...this.buses.map((b) => b.c),
-          ...this.flyoverCars.map((f) => f.c),
-        ].forEach((o) => {
+      if (sp >= 1) {
+        const bumpCar = (o) => {
+          if (!o || o === drivingCar || !o.visible) return;
           if (Math.abs(carY - (o.position.y || 0)) > 2.2) return;
           const dx = drivingCar.position.x - o.position.x;
           const dz = drivingCar.position.z - o.position.z;
@@ -480,7 +494,12 @@ export class TrafficManager {
             }
             u.v *= -0.35;
           }
-        });
+        };
+        for (let k = 0; k < this.vehicleManager.cars.length; k++) bumpCar(this.vehicleManager.cars[k]);
+        for (let k = 0; k < this.ai.length; k++) bumpCar(this.ai[k].c);
+        for (let k = 0; k < this.ai2.length; k++) bumpCar(this.ai2[k].c);
+        for (let k = 0; k < this.buses.length; k++) bumpCar(this.buses[k].c);
+        for (let k = 0; k < this.flyoverCars.length; k++) bumpCar(this.flyoverCars[k].c);
       }
     }
 

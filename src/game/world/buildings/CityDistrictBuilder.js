@@ -148,23 +148,30 @@ export function buildCityDistrictAndAirport(scene, collisionSystem, interactionS
     blending: THREE.AdditiveBlending,
   });
   const spinePools = new THREE.InstancedMesh(new THREE.PlaneGeometry(18, 18), poolMat, 16);
+  const spinePoles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.15, 6, 5), makeMat(0x333333), 16);
+  const spineBulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 6, 6), lampMat, 16);
   const dm = new THREE.Object3D();
   let q = 0;
   for (let k = 0; k < 8; k++) {
     for (const x of [185.6, 194.4]) {
       const z = -150 + k * 28;
-      scene.add(
-        makeMesh(new THREE.CylinderGeometry(0.12, 0.15, 6, 6), makeMat(0x333333), x, 3, z, false),
-        makeMesh(new THREE.SphereGeometry(0.45, 8, 8), lampMat, x, 6.1, z, false)
-      );
+      dm.position.set(x, 3, z);
+      dm.rotation.set(0, 0, 0);
+      dm.scale.setScalar(1);
+      dm.updateMatrix();
+      spinePoles.setMatrixAt(q, dm.matrix);
+
+      dm.position.set(x, 6.1, z);
+      dm.updateMatrix();
+      spineBulbs.setMatrixAt(q, dm.matrix);
+
       dm.position.set(x, 0.06, z);
       dm.rotation.set(-PI2, 0, 0);
-      dm.scale.setScalar(1);
       dm.updateMatrix();
       spinePools.setMatrixAt(q++, dm.matrix);
     }
   }
-  scene.add(spinePools);
+  scene.add(spinePoles, spineBulbs, spinePools);
 
   // Police Post (at -44, 44 corner)
   addBox(-52, 52, 12, 10, 5, 0x28384d);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GRID_RANGE, GRID_STEP, LAKE_CENTER, RAIL_LOOP } from '@/constants/gameConstants';
-import { LANDMARKS, ORB_SPOTS, riverCenterX, riverHalfWidth } from '@/constants/worldLocations';
+import { GRID_RANGE, GRID_STEP, LAKE_CENTER, MANDI_CENTER, RAIL_LOOP, RAILWAY_STATIONS } from '@/constants/gameConstants';
+import { LANDMARKS, ORB_SPOTS, ROOM_LOCATIONS, riverCenterX, riverHalfWidth } from '@/constants/worldLocations';
 import { PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { createSeededRandom } from '@/utils/math';
 import { createPBRTextures, createSignTexture } from '@/utils/proceduralTextures';
@@ -18,6 +18,8 @@ const makeMat = (c, opts = {}) => {
   return new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...opts });
 };
 
+const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+
 const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true, tier = null) => {
   const o = new THREE.Mesh(g, m);
   o.position.set(x, y, z);
@@ -27,26 +29,127 @@ const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true, tier = null) => {
   return o;
 };
 
-function isNearRailOrExpandedZone(x, z) {
-  const pad = 24;
-  if (Math.abs(x - RAIL_LOOP.westX) < pad && z > RAIL_LOOP.northZ - 20 && z < RAIL_LOOP.southZ + 20) return true;
-  if (Math.abs(x - RAIL_LOOP.eastX) < pad && z > RAIL_LOOP.northZ - 20 && z < RAIL_LOOP.southZ + 20) return true;
-  if (Math.abs(z - RAIL_LOOP.northZ) < pad && x > RAIL_LOOP.westX - 20 && x < RAIL_LOOP.eastX + 20) return true;
-  if (Math.abs(z - RAIL_LOOP.southZ) < pad && x > RAIL_LOOP.westX - 20 && x < RAIL_LOOP.eastX + 20) return true;
-  if (Math.hypot(x - 0, z - -207) < 42) return true;
-  if (Math.hypot(x - 0, z - 337) < 42) return true;
-  if (Math.hypot(x - 281, z - -22) < 42) return true;
-  if (Math.hypot(x - -175, z - -70) < 42) return true;
+// Canonical Panipat driveable road centerlines + half-widths (prevents trees/vegetation on asphalt & intersections)
+export const PANIPAT_ROAD_SEGMENTS = [
+  ...GRID_RANGE.flatMap((i) => {
+    const p = i * GRID_STEP;
+    return [
+      { x0: p, z0: -137, x1: p, z1: 137, hw: 5 },
+      { x0: -137, z0: p, x1: 137, z1: p, hw: 5 },
+    ];
+  }),
+  // Civic Spine, Airport & River Bridges
+  { x0: 190, z0: -172, x1: 190, z1: 137, hw: 5 },
+  { x0: 127, z0: -88, x1: 249, z1: -88, hw: 5 },
+  { x0: 127, z0: -44, x1: 249, z1: -44, hw: 5 },
+  { x0: 127, z0: 0, x1: 249, z1: 0, hw: 5 },
+  { x0: 127, z0: 132, x1: 249, z1: 132, hw: 5 },
+  { x0: 190, z0: -12, x1: 208, z1: -12, hw: 4 },
+  { x0: 0, z0: 128, x1: 0, z1: 254, hw: 5 },
+  { x0: 0, z0: 250, x1: 208, z1: 250, hw: 5 },
+  { x0: -432, z0: 44, x1: -132, z1: 44, hw: 6 },
+  { x0: -334, z0: 132, x1: -132, z1: 132, hw: 6 },
+  // Station access & North/East/West perimeter loops
+  { x0: -137, z0: -172, x1: 249, z1: -172, hw: 5 },
+  { x0: 44, z0: -280, x1: 44, z1: -167, hw: 5 },
+  { x0: 132, z0: -280, x1: 132, z1: -127, hw: 5.5 },
+  { x0: -4, z0: -238, x1: 48, z1: -238, hw: 5 },
+  { x0: 0, z0: -275, x1: 0, z1: -217, hw: 5 },
+  { x0: 234, z0: 0, x1: 300, z1: 0, hw: 5 },
+  { x0: 295, z0: -280, x1: 295, z1: 180, hw: 5 },
+  { x0: 280, z0: -66, x1: 296, z1: -66, hw: 5 },
+  { x0: -191, z0: 0, x1: -129, z1: 0, hw: 5 },
+  { x0: -188, z0: -75, x1: -188, z1: 49, hw: 5 },
+  { x0: -189, z0: -70, x1: -173, z1: -70, hw: 5 },
+  // Bypasses, South Ring & Sewah Highway
+  { x0: 244, z0: -173, x1: 244, z1: 245, hw: 5 },
+  { x0: 200, z0: 240, x1: 248, z1: 240, hw: 5 },
+  { x0: 205, z0: 236, x1: 205, z1: 465, hw: 5 },
+  { x0: -195, z0: 128, x1: -195, z1: 354, hw: 5 },
+  { x0: -200, z0: 350, x1: 210, z1: 350, hw: 5 },
+  { x0: 0, z0: 345, x1: 0, z1: 465, hw: 6 },
+  { x0: -53, z0: 460, x1: 365, z1: 460, hw: 7.5 },
+  // Barsat Road & East Panipat Arterials
+  { x0: 295, z0: 0, x1: 537, z1: 0, hw: 11.5 }, // road + 3m footpaths each side
+  { x0: 360, z0: -170, x1: 360, z1: 465, hw: 5 },
+  { x0: 440, z0: -170, x1: 440, z1: 180, hw: 5 },
+  { x0: 462, z0: -280, x1: 462, z1: -165, hw: 5 },
+  { x0: 395, z0: -182, x1: 395, z1: -164, hw: 7 },
+  { x0: 515, z0: -170, x1: 515, z1: 180, hw: 5 },
+  { x0: 514, z0: -78, x1: 546, z1: -78, hw: 5 },
+  { x0: 514, z0: 78, x1: 546, z1: 78, hw: 5 },
+  { x0: 292, z0: -90, x1: 518, z1: -90, hw: 5 },
+  { x0: 292, z0: -165, x1: 518, z1: -165, hw: 5 },
+  { x0: 292, z0: 90, x1: 518, z1: 90, hw: 5 },
+  { x0: 292, z0: 175, x1: 518, z1: 175, hw: 5 },
+  { x0: -425, z0: -275, x1: 467, z1: -275, hw: 5.5 },
+  // North & West Plains Rural Loop
+  { x0: -120, z0: -280, x1: -120, z1: -128, hw: 6 },
+  { x0: -425, z0: -280, x1: -425, z1: 49, hw: 5 },
+  { x0: -330, z0: 39, x1: -330, z1: 137, hw: 4.5 },
+];
 
-  // Keep expanded roads, malls, showrooms, Sewah, Tau Devi Lal Park, residential & industrial zones clear of random trees
-  if (x > 290 && x < 620 && Math.abs(z) < 115) return true; // Barsat Rd + Unity One More + BYE MOTORS + SUPER BIKE
-  if (x > 290 && x < 515 && z > -175 && z < 200) return true; // Model Town East & Industrial
-  if (Math.abs(x - 395) < 68 && Math.abs(z - -225) < 58) return true; // Tau Devi Lal Park
-  if (x > -20 && x < 320 && z < -230 && z > -360) return true; // Sector 11-12 North
-  if (x > -60 && x < 390 && z > 340 && z < 560) return true; // Sewah Bus Stand & NH-44 corridor
-  if (Math.abs(x - -120) < 12 && z < -160 && z > -460) return true; // NH-44 North Karnal Highway
-  if (Math.abs(z - -275) < 12 && x > -430 && x < 460) return true; // North Rural-Urban Link Road
-  if (Math.hypot(x - -320, z - -215) < 42) return true; // Babarpur village & Johad pond
+export function isPointOnPanipatRoad(x, z, clearance = 4.5) {
+  for (let i = 0; i < PANIPAT_ROAD_SEGMENTS.length; i++) {
+    const s = PANIPAT_ROAD_SEGMENTS[i];
+    const minX = Math.min(s.x0, s.x1) - s.hw - clearance;
+    const maxX = Math.max(s.x0, s.x1) + s.hw + clearance;
+    const minZ = Math.min(s.z0, s.z1) - s.hw - clearance;
+    const maxZ = Math.max(s.z0, s.z1) + s.hw + clearance;
+    if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) return true;
+  }
+  return false;
+}
+
+export function isBlockedForVegetation(x, z) {
+  // 1. All Panipat driveable roads, footpaths & flyovers (strict zero-tree buffer)
+  if (isPointOnPanipatRoad(x, z, 4.8)) return true;
+
+  for (let i = 0; i < PANIPAT_FLYOVERS.length; i++) {
+    const f = PANIPAT_FLYOVERS[i];
+    const fx0 = f.axis === 'x' ? f.rampStart - 6 : f.crossCenter - f.halfWidth - 6;
+    const fx1 = f.axis === 'x' ? f.rampEnd + 6 : f.crossCenter + f.halfWidth + 6;
+    const fz0 = f.axis === 'z' ? f.rampStart - 6 : f.crossCenter - f.halfWidth - 6;
+    const fz1 = f.axis === 'z' ? f.rampEnd + 6 : f.crossCenter + f.halfWidth + 6;
+    if (x >= fx0 && x <= fx1 && z >= fz0 && z <= fz1) return true;
+  }
+
+  // Roundabouts & Central Plaza
+  if (Math.hypot(x, z) < 26) return true;
+  if (Math.hypot(x - 0, z - 205) < 19 || Math.hypot(x - 360, z) < 19 || Math.hypot(x - 360, z - 460) < 19) return true;
+
+  // 2. Dual-track perimeter railway loop & all 4 stations
+  const railPad = 24;
+  if (Math.abs(x - RAIL_LOOP.westX) < railPad && z > RAIL_LOOP.northZ - 26 && z < RAIL_LOOP.southZ + 26) return true;
+  if (Math.abs(x - RAIL_LOOP.eastX) < railPad && z > RAIL_LOOP.northZ - 26 && z < RAIL_LOOP.southZ + 26) return true;
+  if (Math.abs(z - RAIL_LOOP.northZ) < railPad && x > RAIL_LOOP.westX - 26 && x < RAIL_LOOP.eastX + 26) return true;
+  if (Math.abs(z - RAIL_LOOP.southZ) < railPad && x > RAIL_LOOP.westX - 26 && x < RAIL_LOOP.eastX + 26) return true;
+  for (let i = 0; i < RAILWAY_STATIONS.length; i++) {
+    const st = RAILWAY_STATIONS[i];
+    if (Math.hypot(x - st.x, z - st.z) < 42 || Math.hypot(x - st.buildingPos.x, z - st.buildingPos.z) < 34) {
+      return true;
+    }
+  }
+
+  // 3. Lake, River, Bridges & Ghat
+  if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < LAKE_CENTER.sandRadius + 9) return true;
+  if (z > -110 && Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + 12) return true;
+
+  // 4. All Buildings, Parking Lots, Airport, Park, Showrooms, Mandi & Neighbourhoods
+  for (let i = 0; i < ROOM_LOCATIONS.length; i++) {
+    const r = ROOM_LOCATIONS[i];
+    if (Math.abs(x - r.cx) < r.w / 2 + 12 && Math.abs(z - r.cz) < r.d / 2 + 12) return true;
+  }
+  if (Math.abs(x - MANDI_CENTER.x) < 30 && Math.abs(z - MANDI_CENTER.z) < 22) return true;
+  if (Math.abs(x) < 176 && Math.abs(z) < 176) return true; // Dense inner city blocks (have yards)
+  if (x > -145 && x < 225 && z > 215 && z < 320) return true; // Panipat Airport runway & apron
+  if (x > 290 && x < 620 && Math.abs(z) < 118) return true; // Barsat Rd + Unity Mall + BYE MOTORS + SUPER BIKE
+  if (x > 290 && x < 520 && z > -175 && z < 200) return true; // Model Town East & Industrial
+  if (Math.abs(x - 395) < 66 && Math.abs(z - -225) < 56) return true; // Tau Devi Lal Park (has dedicated park trees)
+  if (x > -10 && x < 310 && z < -232 && z > -340) return true; // Sector 11-12 North houses
+  if (x > -65 && x < 385 && z > 350 && z < 540) return true; // Sewah Bus Stand, ANDHIERA MOTORS & NH-44 apron
+  if (Math.hypot(x - -320, z - -225) < 52) return true; // Babarpur village & Johad pond
+  if (x > -235 && x < -145 && z > 152 && z < 238) return true; // Old Village & farms
   return false;
 }
 
@@ -69,12 +172,13 @@ export function buildEnvironment(scene, collisionSystem) {
 
   const box = (x, z, w, d, h, col) => {
     const b = makeMesh(
-      new THREE.BoxGeometry(w, h, d),
+      UNIT_BOX_GEO,
       makeMat(col, { bumpMap: pbr.facadeBump, bumpScale: 0.04, roughness: 0.82 }),
       x,
       h / 2,
       z
     );
+    b.scale.set(w, h, d);
     scene.add(b);
     collisionSystem.addBox(x, z, w, d, 60);
     mmItems.push([x, z, w, d, '#3b4252']);
@@ -605,28 +709,24 @@ export function buildEnvironment(scene, collisionSystem) {
   );
   scene.add(gtSign);
 
-  // Instanced Trees (580) across expanded Panipat outskirts
-  const TREES = 580;
+  // Instanced Trees (up to 480) placed strictly on grass, parks, fields & green strips (NEVER on roads, flyovers, rails or aprons)
+  const TREES = 480;
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 3, 6), makeMat(0x5a3d22), TREES);
   const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 6, 7), makeMat(0x2d6a34), TREES);
-  trunks.castShadow = leaves.castShadow = true;
+  trunks.castShadow = leaves.castShadow = false;
+  const treePositions = [];
   const dm = new THREE.Object3D();
   let tc = 0;
   let attempts = 0;
-  while (tc < TREES && attempts < 5000) {
+  while (tc < TREES && attempts < 7000) {
     attempts++;
     const x = (rnd() - 0.5) * 1240;
     const z = (rnd() - 0.5) * 1240;
-    if (Math.abs(x) < 175 && Math.abs(z) < 175) continue;
-    if (Math.hypot(x - LAKE_CENTER.x, z - LAKE_CENTER.z) < 70) continue;
-    if (x > -140 && x < 220 && z > 220 && z < 312) continue;
-    if (z > -110 && Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + 12) continue;
-    if (isNearRailOrExpandedZone(x, z)) continue;
-    if (Math.abs(x - 244) < 10 && z > -20 && z < 260) continue;
-    if (Math.abs(z - 350) < 12) continue;
+    if (isBlockedForVegetation(x, z)) continue;
 
-    const s = 0.8 + rnd() * 0.9;
+    const s = 0.8 + rnd() * 0.85;
     dm.position.set(x, 1.5 * s, z);
+    dm.rotation.set(0, 0, 0);
     dm.scale.setScalar(s);
     dm.updateMatrix();
     trunks.setMatrixAt(tc, dm.matrix);
@@ -638,6 +738,7 @@ export function buildEnvironment(scene, collisionSystem) {
     if (rnd() < 0.45) {
       collisionSystem.addCollider({ x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5, h: 60 });
     }
+    treePositions.push({ x, z });
     tc++;
   }
   trunks.count = tc;
@@ -661,36 +762,38 @@ export function buildEnvironment(scene, collisionSystem) {
     scene.add(f);
   }
 
-  // Streetlights (shared pole/bulb geometry + detail-tier culling)
-  const poleGeo = new THREE.CylinderGeometry(0.12, 0.15, 6, 5);
-  const poleTallGeo = new THREE.CylinderGeometry(0.12, 0.15, 6.5, 5);
-  const bulbGeo = new THREE.SphereGeometry(0.45, 6, 6);
-  const poleMat = makeMat(0x333333);
+  // Batched Instanced Streetlights (replaces 150+ individual draw calls with 2 InstancedMesh calls)
+  const lampSpecs = [];
   for (let i = -3; i <= 3; i++) {
     for (let j = -3; j <= 3; j++) {
       const x = i * 44 + 6;
       const z = j * 44 + 6;
       if (Math.abs(x) > 140 || Math.abs(z) > 140) continue;
-      scene.add(
-        makeMesh(poleGeo, poleMat, x, 3, z, false, 'detail'),
-        makeMesh(bulbGeo, lampMat, x, 6.1, z, false, 'detail')
-      );
+      lampSpecs.push([x, z, 6.0]);
     }
   }
   for (let bx = 310; bx <= 520; bx += 28) {
-    for (const bz of [-9.2, 9.2]) {
-      scene.add(
-        makeMesh(poleTallGeo, poleMat, bx, 3.25, bz, false, 'detail'),
-        makeMesh(bulbGeo, lampMat, bx, 6.6, bz, false, 'detail')
-      );
-    }
+    lampSpecs.push([bx, -9.2, 6.5], [bx, 9.2, 6.5]);
   }
   for (let sx = -40; sx <= 340; sx += 38) {
-    scene.add(
-      makeMesh(poleTallGeo, poleMat, sx, 3.25, 452, false, 'detail'),
-      makeMesh(bulbGeo, lampMat, sx, 6.6, 452, false, 'detail')
-    );
+    lampSpecs.push([sx, 452, 6.5]);
   }
+  const poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.15, 1, 5), makeMat(0x333333), lampSpecs.length);
+  const bulbInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 6, 5), lampMat, lampSpecs.length);
+  for (let i = 0; i < lampSpecs.length; i++) {
+    const [lx, lz, lh] = lampSpecs[i];
+    dm.position.set(lx, lh * 0.5, lz);
+    dm.rotation.set(0, 0, 0);
+    dm.scale.set(1, lh, 1);
+    dm.updateMatrix();
+    poleInst.setMatrixAt(i, dm.matrix);
+
+    dm.position.set(lx, lh + 0.1, lz);
+    dm.scale.setScalar(1);
+    dm.updateMatrix();
+    bulbInst.setMatrixAt(i, dm.matrix);
+  }
+  scene.add(poleInst, bulbInst);
 
   // Hindi Highway, Station & New Landmark Direction Boards
   const signGeo = new THREE.PlaneGeometry(6.5, 1.6);
@@ -769,7 +872,7 @@ export function buildEnvironment(scene, collisionSystem) {
     mmItems,
     orbs,
     markObjs,
-    treeMeshes: { trunks, leaves, totalTrees: tc },
+    treeMeshes: { trunks, leaves, totalTrees: tc, positions: treePositions },
     materials: { windowMat, lampMat, roadMat },
   };
 }

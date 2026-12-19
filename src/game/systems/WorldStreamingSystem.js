@@ -12,6 +12,7 @@ export class WorldStreamingSystem {
     this.chunks = new Map();
     this.indexedCount = 0;
     this.visibleDetailCount = 0;
+    this.activeChunks = 0;
     this.lastCamX = 1e9;
     this.lastCamZ = 1e9;
     this.lastDetailDist = -1;
@@ -96,6 +97,7 @@ export class WorldStreamingSystem {
     const midSq = (effectiveMid + CHUNK_SIZE * 0.7) ** 2;
 
     let visibleCount = 0;
+    let activeChunkCount = 0;
     this.chunks.forEach((chunk) => {
       const dx = chunk.cx - camX;
       const dz = chunk.cz - camZ;
@@ -120,9 +122,11 @@ export class WorldStreamingSystem {
         }
       }
       if (showMid) visibleCount += chunk.mid.length;
+      if (showDetail || showMid) activeChunkCount++;
     });
 
     this.visibleDetailCount = visibleCount;
+    this.activeChunks = activeChunkCount;
   }
 
   applyProfileToWorld(worldManager, weatherSystem, profile) {

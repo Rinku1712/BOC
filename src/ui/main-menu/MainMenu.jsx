@@ -77,12 +77,17 @@ export function MainMenu() {
           <GameButton
             variant="menu"
             icon={Play}
-            disabled={!state.hasSave}
+            disabled={!state.hasSave || !state.bootState?.coreReady}
             onClick={() => gameManager.continueLatestSave()}
           >
             Continue
           </GameButton>
-          <GameButton variant="menu" icon={RotateCcw} onClick={handleNewGameClick}>
+          <GameButton
+            variant="menu"
+            icon={RotateCcw}
+            disabled={!state.bootState?.coreReady}
+            onClick={handleNewGameClick}
+          >
             New Game
           </GameButton>
           <GameButton variant="menu" icon={FolderOpen} onClick={() => gameManager.openModal('loadSlots')}>

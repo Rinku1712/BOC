@@ -6,7 +6,7 @@ import { InteriorScene } from './InteriorScene';
 import { Player } from '@/game/player/Player';
 import { useGame } from '@/hooks/useGame';
 
-const MemoizedCanvas = React.memo(function MemoizedCanvas({ gameManager, initialAntialias, maxDpr }) {
+const MemoizedCanvas = React.memo(function MemoizedCanvas({ gameManager, initialAntialias, initialShadows, initialFar, maxDpr }) {
   const glConfig = useMemo(
     () => ({
       antialias: initialAntialias,
@@ -20,9 +20,9 @@ const MemoizedCanvas = React.memo(function MemoizedCanvas({ gameManager, initial
 
   return (
     <Canvas
-      shadows
-      dpr={[0.75, maxDpr]}
-      camera={{ fov: 60, near: 0.25, far: 900, position: [95, 40, 95] }}
+      shadows={initialShadows}
+      dpr={[0.65, maxDpr]}
+      camera={{ fov: 60, near: 0.25, far: initialFar, position: [95, 40, 95] }}
       gl={glConfig}
     >
       <CityScene gameManager={gameManager} />
@@ -95,7 +95,9 @@ export function MainScene() {
       <MemoizedCanvas
         gameManager={gameManager}
         initialAntialias={!!prof.antialias}
-        maxDpr={prof.pr || 1.5}
+        initialShadows={!!prof.shadows}
+        initialFar={prof.cameraFar || 360}
+        maxDpr={prof.pr || 1.25}
       />
     </div>
   );

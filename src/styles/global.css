@@ -71,7 +71,7 @@ body,
   pointer-events: none;
 }
 
-.btc-ui-root > * {
+.btc-ui-root>* {
   pointer-events: auto;
 }
 
@@ -468,7 +468,16 @@ body,
 .btc-loading-fill {
   height: 100%;
   background: var(--btc-acc);
-  transition: width 1.6s ease;
+  transition: width 0.2s ease;
+}
+
+.btc-loading-stage {
+  margin-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.04em;
 }
 
 .btc-loading-tip {
@@ -1778,31 +1787,38 @@ body,
   display: none;
 }
 
-@media (pointer: coarse), (max-width: 820px) {
+@media (pointer: coarse),
+(max-width: 820px) {
   .btc-touch-layer {
     display: block;
   }
+
   .btc-hud-bl {
     display: none;
   }
+
   .btc-quick-actions {
     display: none;
   }
+
   .btc-hud-tl {
     left: max(12px, env(safe-area-inset-left));
     top: max(10px, env(safe-area-inset-top));
     transform: scale(0.88);
     transform-origin: top left;
   }
+
   .btc-hud-tr {
     right: max(12px, env(safe-area-inset-right));
     top: max(10px, env(safe-area-inset-top));
     max-width: 48vw;
     font-size: 12px;
   }
+
   .btc-hud-br {
     display: none;
   }
+
   .btc-interaction-prompt {
     bottom: 158px;
     font-size: 12px;

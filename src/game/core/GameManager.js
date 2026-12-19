@@ -27,7 +27,7 @@ import { NavigationSystem } from '@/game/systems/NavigationSystem';
 import { SaveSystem } from '@/game/systems/SaveSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { PerformanceSystem, resolveEffectiveProfile } from '@/game/systems/PerformanceSystem';
-import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
+import { WorldStreamingSystem, disposeSceneObject } from '@/game/systems/WorldStreamingSystem';
 import { PlayerController } from '@/game/player/PlayerController';
 import { clampPlayerToWorld, updatePlayerMovement } from '@/game/player/PlayerMovement';
 import { getActivePrompt } from '@/game/player/PlayerInteraction';
@@ -78,6 +78,16 @@ export class GameManager {
     this.worldStreaming = new WorldStreamingSystem();
     this.effectiveProfile = resolveEffectiveProfile(this.settings, this.performanceSystem.deviceCaps);
     this.tabHidden = false;
+    this.bootState = {
+      loading: false,
+      coreReady: false,
+      worldReady: false,
+      progress: 0,
+      stage: 'Initializing Engine…',
+      error: null,
+    };
+    this._allCarsBuffer = [];
+    this._headlightFrame = 0;
 
     this.worldManager = null;
     this.dayNightSystem = null;
@@ -109,6 +119,35 @@ export class GameManager {
     this.cineTimers = [];
   }
 
+  _emitBootState(patch) {
+    this.bootState = { ...this.bootState, ...patch };
+    gameEvents.emit('loadingScreen', this.bootState);
+  }
+
+  _nextFrameYield() {
+    return new Promise((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+  }
+
+  _indexWorldChunks() {
+    if (!this.scene || !this.worldManager) return;
+    const protectedSet = new Set([
+      ...(this.worldManager.interiors?.rooms || []).map((r) => r.roof),
+      ...(this.worldManager.env?.markObjs || []),
+      this.worldManager.water?.lakeGlint,
+      this.worldManager.water?.riverGlint,
+      this.dayNightSystem?.sunMesh,
+      this.dayNightSystem?.haloMesh,
+      this.dayNightSystem?.moonMesh,
+    ].filter(Boolean));
+    this.worldStreaming.indexScene(this.scene, protectedSet);
+  }
+
   attachScene({ scene, camera, gl }) {
     if (this.initialized) return;
     this.initialized = true;
@@ -116,92 +155,166 @@ export class GameManager {
     this.camera = camera;
     this.gl = gl;
 
+    this._runStagedBoot().catch((err) => {
+      console.error('[BeyondTheCity] Boot error:', err);
+      this._emitBootState({
+        loading: true,
+        error: err?.message || 'Failed to initialize 3D city scene',
+      });
+    });
+  }
+
+  retryBootInLowMode() {
+    this.applySettings({
+      preset: 'low',
+      shadows: false,
+      shadowQuality: 'off',
+      antialias: false,
+      resolutionScale: 0.65,
+      viewDistance: 0.7,
+      trafficDensity: 0.25,
+      npcDensity: 0.25,
+      reflectionQuality: 'low',
+    });
+    this._emitBootState({ loading: false, error: null });
+    this.initialized = false;
+    if (this.scene && this.camera && this.gl) {
+      this.attachScene({ scene: this.scene, camera: this.camera, gl: this.gl });
+    }
+  }
+
+  async _runStagedBoot() {
+    const { scene, gl } = this;
+    const worldCallbacks = {
+      sitDown: (cfg) => {
+        if (this.playerController) {
+          this.playerController.sitDown(cfg, this.player, this.cameraSystem, (m) => this.toast(m));
+        }
+      },
+      addSeat: (x, z, face, top, label) => {
+        this.interactionSystem.addSpot({
+          x,
+          z,
+          r: 1.2,
+          label: label || '[E] Sit',
+          fn: () => {
+            if (this.playerController) {
+              this.playerController.sitDown({ x, z, face, y: top }, this.player, this.cameraSystem, (m) => this.toast(m));
+            }
+          },
+        });
+      },
+      openWardrobe: () => this.openModal('character', { tab: 'wardrobe' }),
+      openDairyShop: () => this.openModal('shop', { shopType: 'dairy' }),
+      openMandi: () => this.openModal('shop', { shopType: 'mandi' }),
+      openCustomShop: (shopType) => this.openModal('shop', { shopType }),
+      openHospital: () => this.openModal('hospital'),
+      openAtm: () => this.openModal('atm'),
+      openFood: () => this.openModal('shop', { shopType: 'food' }),
+      openCinemaTicket: () => this.openModal('cinema'),
+      openShowroom: (showroomId, vehicleIdx = 0) => this.openModal('showroom', { showroomId, vehicleIdx }),
+      onParkExercise: () => {
+        this.player.st = 100;
+        this.player.hp = Math.min(100, this.player.hp + 15);
+        this.toast('Workout complete at Tau Devi Lal Open Gym (+HP & Stamina)');
+        this.emitSnapshot(true);
+      },
+      watchCinema: (x, z) => {
+        if (!this.player.flags.ticket) {
+          this.toast('Buy a ticket at the counter first');
+          return;
+        }
+        this.player.flags.ticket = 0;
+        this.worldManager?.startCinemaShow();
+        this.playerController?.sitDown(
+          { x, z, face: Math.PI / 2, y: 0.5, out: Math.PI },
+          this.player,
+          this.cameraSystem,
+          (m) => this.toast(m)
+        );
+        this.toast('Now showing: Arjun, Pehla Kadam (Original Short)');
+      },
+      onRefuel: () => this.refuelActiveCar(),
+      toast: (m) => this.toast(m),
+    };
+
+    // Stage 1: Lightweight core renderer, camera & player
+    this._emitBootState({
+      loading: true,
+      coreReady: false,
+      worldReady: false,
+      progress: 14,
+      stage: 'Stage 1/5 · Initializing Core Renderer & Low-End Profile…',
+      error: null,
+    });
+    this.performanceSystem.attachRenderer(gl);
+    this.applySettings(this.settings);
     this.npcManager = new NPCManager(scene);
-    this.wildlifeManager = new WildlifeManager(scene);
-    this.vehicleManager = new VehicleManager(scene);
-    this.missionManager = new MissionManager(scene);
+    this.attachPlayer(scene);
     this.navigationSystem = new NavigationSystem(scene);
     this.weatherSystem = new WeatherSystem(scene);
     this.trafficSignals = new TrafficSignals(scene);
-    this.railwaySystem = new RailwaySystem(scene, this.collisionSystem, this.npcManager, this.audio);
-    this.trafficManager = new TrafficManager(scene, this.vehicleManager, this.npcManager, this.audio);
-
+    this.missionManager = new MissionManager(scene);
     this.worldManager = new WorldManager({
       scene,
       collisionSystem: this.collisionSystem,
       interactionSystem: this.interactionSystem,
       npcManager: this.npcManager,
-      callbacks: {
-        sitDown: (cfg) => {
-          if (this.playerController) {
-            this.playerController.sitDown(cfg, this.player, this.cameraSystem, (m) => this.toast(m));
-          }
-        },
-        addSeat: (x, z, face, top, label) => {
-          this.interactionSystem.addSpot({
-            x,
-            z,
-            r: 1.2,
-            label: label || '[E] Sit',
-            fn: () => {
-              if (this.playerController) {
-                this.playerController.sitDown({ x, z, face, y: top }, this.player, this.cameraSystem, (m) => this.toast(m));
-              }
-            },
-          });
-        },
-        openWardrobe: () => this.openModal('character', { tab: 'wardrobe' }),
-        openDairyShop: () => this.openModal('shop', { shopType: 'dairy' }),
-        openMandi: () => this.openModal('shop', { shopType: 'mandi' }),
-        openCustomShop: (shopType) => this.openModal('shop', { shopType }),
-        openHospital: () => this.openModal('hospital'),
-        openAtm: () => this.openModal('atm'),
-        openFood: () => this.openModal('shop', { shopType: 'food' }),
-        openCinemaTicket: () => this.openModal('cinema'),
-        openShowroom: (showroomId, vehicleIdx = 0) => this.openModal('showroom', { showroomId, vehicleIdx }),
-        onParkExercise: () => {
-          this.player.st = 100;
-          this.player.hp = Math.min(100, this.player.hp + 15);
-          this.toast('Workout complete at Tau Devi Lal Open Gym (+HP & Stamina)');
-          this.emitSnapshot(true);
-        },
-        watchCinema: (x, z) => {
-          if (!this.player.flags.ticket) {
-            this.toast('Buy a ticket at the counter first');
-            return;
-          }
-          this.player.flags.ticket = 0;
-          this.worldManager.startCinemaShow();
-          this.playerController?.sitDown(
-            { x, z, face: Math.PI / 2, y: 0.5, out: Math.PI },
-            this.player,
-            this.cameraSystem,
-            (m) => this.toast(m)
-          );
-          this.toast('Now showing: Arjun, Pehla Kadam (Original Short)');
-        },
-        onRefuel: () => this.refuelActiveCar(),
-        toast: (m) => this.toast(m),
-      },
+      callbacks: worldCallbacks,
+      staged: true,
     });
-
-    this.performanceSystem.attachRenderer(gl);
-    this.dayNightSystem = new DayNightSystem(scene, this.worldManager.materials, gl);
-    this.attachPlayer(scene);
-
-    // Index static city meshes for spatial chunk streaming & 3-tier LOD culling
-    const protectedSet = new Set([
-      ...(this.worldManager.interiors?.rooms || []).map((r) => r.roof),
-      ...(this.worldManager.env?.markObjs || []),
-      this.worldManager.water?.lakeGlint,
-      this.worldManager.water?.riverGlint,
-      this.dayNightSystem.sunMesh,
-      this.dayNightSystem.haloMesh,
-      this.dayNightSystem.moonMesh,
-    ].filter(Boolean));
-    this.worldStreaming.indexScene(scene, protectedSet);
-
+    this.dayNightSystem = new DayNightSystem(scene, {}, gl);
     this.applySettings(this.settings);
+    await this._nextFrameYield();
+
+    // Stage 2: Panipat ground, connected road network, river & local vehicles
+    this._emitBootState({
+      progress: 38,
+      stage: 'Stage 2/5 · Streaming Panipat Roads, Water & Vehicles…',
+    });
+    this.worldManager.initStageEnvWater();
+    this.dayNightSystem.materials = this.worldManager.materials;
+    this.vehicleManager = new VehicleManager(scene);
+    await this._nextFrameYield();
+
+    // Stage 3: District shells & local core buildings (Essential World Ready)
+    this._emitBootState({
+      progress: 64,
+      stage: 'Stage 3/5 · Preparing City Core & Essential Buildings…',
+    });
+    this.worldManager.initStageDistrict();
+    this._indexWorldChunks();
+    this.worldStreaming.update(this.player.x, this.player.z, this.effectiveProfile.detailCullDist, performance.now(), this.effectiveProfile.midCullDist);
+    this._emitBootState({ coreReady: true });
+    this.emitSnapshot(true);
+    await this._nextFrameYield();
+
+    // Stage 4: Landmarks & lazy interior / showroom wrappers
+    this._emitBootState({
+      progress: 82,
+      stage: 'Stage 4/5 · Streaming Parks, Bus Stand & Dealerships…',
+    });
+    this.worldManager.initStageLandmarks();
+    this.worldManager.initStageDealershipsAndLights();
+    this.wildlifeManager = new WildlifeManager(scene);
+    await this._nextFrameYield();
+
+    // Stage 5: Railway network, traffic & final chunk indexing
+    this._emitBootState({
+      progress: 96,
+      stage: 'Stage 5/5 · Activating Railway & Ambient Traffic…',
+    });
+    this.railwaySystem = new RailwaySystem(scene, this.collisionSystem, this.npcManager, this.audio);
+    this.trafficManager = new TrafficManager(scene, this.vehicleManager, this.npcManager, this.audio);
+    this._indexWorldChunks();
+    this.applySettings(this.settings);
+    this._emitBootState({
+      loading: false,
+      coreReady: true,
+      worldReady: true,
+      progress: 100,
+      stage: 'Ready',
+    });
     this.emitSnapshot(true);
   }
 
@@ -243,6 +356,10 @@ export class GameManager {
     if (this.gl) {
       this.applyPixelRatio(prof);
       this.gl.shadowMap.enabled = !!prof.shadows;
+    }
+    if (this.camera && prof.cameraFar && this.camera.far !== prof.cameraFar) {
+      this.camera.far = prof.cameraFar;
+      this.camera.updateProjectionMatrix();
     }
     if (this.dayNightSystem) {
       this.dayNightSystem.applyShadowSettings(!!prof.shadows, prof.shadowMapSize);
@@ -400,11 +517,15 @@ export class GameManager {
     this.activeModal = null;
     this.audio.start();
     this.applySettings(this.settings);
-    gameEvents.emit('loadingScreen', true);
-    setTimeout(() => {
-      gameEvents.emit('loadingScreen', false);
-      this.toast('Welcome back to Panipat, Arjun');
-    }, 1800);
+    this.worldManager?.updateLazyInteriors?.(this.player.x, this.player.z);
+    this.worldStreaming.update(
+      this.player.x,
+      this.player.z,
+      this.effectiveProfile.detailCullDist,
+      performance.now(),
+      this.effectiveProfile.midCullDist
+    );
+    this.toast('Welcome back to Panipat, Arjun');
     this.emitSnapshot(true);
   }
 
@@ -1157,24 +1278,26 @@ export class GameManager {
       this.emitSnapshot(false);
     }
 
-    if (isSimRunning) {
+    if (isSimRunning && this.bootState.coreReady) {
       this.stepSimulation(dt);
     } else if (this.cinematic) {
-      this.npcManager.update(dt, this.player.x, this.player.z);
+      this.npcManager?.update(dt, this.player.x, this.player.z);
     }
 
     // Update visuals & camera (keep Arjun visible on two-wheelers)
-    const drivingCar = this.vehicleManager.drivingCar;
+    const drivingCar = this.vehicleManager?.drivingCar || null;
+    const flyingPlane = this.vehicleManager?.flyingPlane || null;
+    const sailingBoat = this.vehicleManager?.sailingBoat || null;
     const isRidingBike = drivingCar?.userData?.T?.category === 'bike';
-    const isVisible = (!drivingCar || isRidingBike) && !this.vehicleManager.flyingPlane;
+    const isVisible = (!drivingCar || isRidingBike) && !flyingPlane;
     this.playerController?.updateVisuals(this.player, isVisible, drivingCar);
 
     this.cameraSystem.update(this.camera, dt, {
       started: this.started,
       cinematic: this.cinematic,
       player: this.player,
-      fly: this.vehicleManager.flyingPlane,
-      boat: this.vehicleManager.sailingBoat,
+      fly: flyingPlane,
+      boat: sailingBoat,
       activeRoom: this.activeRoom,
     });
 
@@ -1189,17 +1312,22 @@ export class GameManager {
       performance.now(),
       prof.midCullDist
     );
+    this.performanceSystem.setStreamingStats({
+      activeObjects: this.worldStreaming.visibleDetailCount,
+      activeChunks: this.worldStreaming.activeChunks,
+      totalChunks: this.worldStreaming.chunks.size,
+    });
     this.vehicleManager?.updateVisibility(this.player.x, this.player.z, prof.midCullDist);
-    this.dayNightSystem.update(
+    this.dayNightSystem?.update(
       displayMinutes,
       this.player.rain,
       this.player,
       this.camera.position,
       viewDist,
-      this.worldManager.water
+      this.worldManager?.water || null
     );
-    this.weatherSystem.update(dt, this.started && this.player.rain, this.player.x, this.player.z);
-    this.worldManager.update(dt, this.player, (m) => this.toast(m), prof.presetKey !== 'low');
+    this.weatherSystem?.update(dt, this.started && this.player.rain, this.player.x, this.player.z);
+    this.worldManager?.update(dt, this.player, (m) => this.toast(m), prof.presetKey !== 'low');
 
     if (isSimRunning) {
       const now = performance.now();
@@ -1312,39 +1440,49 @@ export class GameManager {
     clampPlayerToWorld(P);
 
     // NPCs, wildlife, signals, trains, traffic
-    this.nearNpc = this.npcManager.update(dt, P.x, P.z);
-    this.wildlifeManager.update(dt, P.x, P.z);
-    this.trafficSignals.update(dt);
-    this.railwaySystem.update(dt, {
+    this.nearNpc = this.npcManager?.update(dt, P.x, P.z) || null;
+    this.wildlifeManager?.update(dt, P.x, P.z);
+    this.trafficSignals?.update(dt);
+    this.railwaySystem?.update(dt, {
       player: P,
       drivingCar: driving,
       exitCar: () => this.vehicleManager.exitCar(P, this.audio, this.collisionSystem),
       toast: (m) => this.toast(m),
     });
-    this.trafficManager.update(dt, {
+    this.trafficManager?.update(dt, {
       player: P,
       drivingCar: driving,
       ewLight: this.trafficSignals.getEWState(),
-      barClosed: this.railwaySystem.barClosed,
+      barClosed: this.railwaySystem ? this.railwaySystem.barClosed : false,
       toast: (m) => this.toast(m),
     });
 
-    // Headlights on all cars
-    const allCars = [
-      ...this.vehicleManager.cars,
-      ...this.trafficManager.ai.map((a) => a.c),
-      ...this.trafficManager.ai2.map((a) => a.c),
-      ...this.trafficManager.buses.map((b) => b.c),
-      ...(this.trafficManager.flyoverCars || []).map((f) => f.c),
-    ];
-    this.vehicleManager.carController.updateHeadlights(driving, allCars, P.t);
+    // Headlights on all cars (reuse pre-allocated buffer & throttle when not driving)
+    this._headlightFrame++;
+    if (driving || this._headlightFrame % 2 === 0) {
+      const buf = this._allCarsBuffer;
+      buf.length = 0;
+      const vmCars = this.vehicleManager.cars;
+      for (let i = 0; i < vmCars.length; i++) buf.push(vmCars[i]);
+      if (this.trafficManager) {
+        const ai = this.trafficManager.ai;
+        for (let i = 0; i < ai.length; i++) buf.push(ai[i].c);
+        const ai2 = this.trafficManager.ai2;
+        for (let i = 0; i < ai2.length; i++) buf.push(ai2[i].c);
+        const buses = this.trafficManager.buses;
+        for (let i = 0; i < buses.length; i++) buf.push(buses[i].c);
+        const fc = this.trafficManager.flyoverCars;
+        if (fc) for (let i = 0; i < fc.length; i++) buf.push(fc[i].c);
+      }
+      this.vehicleManager.carController.updateHeadlights(driving, buf, P.t);
+    }
 
     // Proximity checks for interactions
     this.nearCar = driving
       ? null
       : this.vehicleManager.cars.find(
           (c) => Math.hypot(c.position.x - P.x, c.position.z - P.z) < 4.5 && Math.abs((c.position.y || 0) - P.y) < 2.4
-        ) || this.trafficManager.findNearTrafficCar(P.x, P.z, P.y);
+        ) || this.trafficManager?.findNearTrafficCar(P.x, P.z, P.y) || null;
     this.nearPlane = !driving && !flying ? this.vehicleManager.aircraftController.findNearest(P.x, P.z) : null;
     this.nearBoat = !driving && !flying && !sailing ? this.vehicleManager.boatController.findNearest(P.x, P.z) : null;
     this.nearSpot = !inAnyVehicle ? this.interactionSystem.findNearSpot(P.x, P.z) : null;
@@ -1455,7 +1593,9 @@ export class GameManager {
       tutorialStep: this.tutorialStep,
       hasSave: this.hasAnySave(),
       settings: this.settings,
+      bootState: this.bootState,
       effectiveProfileKey: this.effectiveProfile.presetKey,
+      effectiveProfileLabel: this.effectiveProfile.base?.label || this.effectiveProfile.presetKey,
       performance: this.performanceSystem.getMetrics(),
       keyBindings: this.keyBindings,
       muted: this.audio.muted,
@@ -1520,5 +1660,15 @@ export class GameManager {
       this.lastHudEmit = performance.now();
     }
     gameEvents.emit('stateUpdate', this.getSnapshot());
+  }
+
+  dispose() {
+    this.clearCinematicTimers();
+    clearTimeout(this.ringTimeout);
+    this.dayNightSystem?.dispose?.();
+    this.audio?.setCarEngine(false, 0);
+    this.audio?.setCraftSound(false, 50);
+    disposeSceneObject(this.scene);
+    this.initialized = false;
   }
 }

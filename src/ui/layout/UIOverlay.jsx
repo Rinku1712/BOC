@@ -30,7 +30,7 @@ const SettingsModal = lazy(() =>
 );
 
 export function UIOverlay() {
-  const { loadingVisible } = useGame();
+  const { gameManager, loadingState } = useGame();
 
   return (
     <div className="btc-ui-root">
@@ -48,7 +48,13 @@ export function UIOverlay() {
       <DealershipModal />
       <StoryAboutModal />
       <TouchControls />
-      <LoadingScene visible={loadingVisible} />
+      <LoadingScene
+        visible={!!loadingState?.loading}
+        progress={loadingState?.progress ?? 0}
+        stage={loadingState?.stage ?? 'Loading…'}
+        error={loadingState?.error ?? null}
+        onRetryLow={() => gameManager.retryBootInLowMode()}
+      />
 
       <Suspense fallback={null}>
         <FullMapModal />
