@@ -133,27 +133,28 @@ export function buildEnvironment(scene, collisionSystem) {
   addRoad(178, 10, -221, 44); // River bridge road 1 (links x=-132 Central Grid West across x=-154 crossing & bridge to x=-310)
   addRoad(208, 10, -231, 132); // River bridge road 2 (links x=-132 Central Grid SW across bridge to x=-330 West Agri Rd)
 
-  // 2. STATION ACCESS ROADS & CONNECTED CITY PERIMETER
-  addRoad(386, 10, 56, -168); // North City Connector (x=-132..244, links West/GT Rd/ROB/Civic Spine/East Inner Bypass)
-  addRoad(10, 150, 44, -203); // North-East Avenue under/beside ROB (z=-132..-275 Sector 11-12 North Blvd)
+  // 2. STATION ACCESS ROADS & CONNECTED CITY PERIMETER (zero overlap with Sabzi Mandi or Park)
+  addRoad(386, 10, 56, -172); // North City Connector (z=-172 clears Sabzi Mandi wall -165.5 & inner rail -182)
+  addRoad(10, 113, 44, -223.5); // North-East Ave (z=-275 Sector 11-12 across north_e_x fatak -> z=-172 Connector; clear of Mandi)
+  addRoad(10, 153, 132, -203.5); // North-East ROB Avenue & Flyover Corridor (x=132: z=-132 Grid -> z=-275 Sector 11-12)
   addRoad(52, 10, 22, -238); // North Station forecourt <-> x=44 Avenue
   addRoad(10, 58, 0, -246); // North Station forecourt -> Sector 11-12 North Blvd (z=-275)
   addRoad(66, 10, 267, 0); // Barsat Rd East crossing (x=244..295 across East Crossing x=260, z=0)
-  addRoad(10, 350, 295, 5); // East Station Spine (continuous z=-165 Park South -> z=-66 East Stn -> z=0 Barsat -> z=+175 Industrial)
+  addRoad(10, 460, 295, -50); // East Station Spine (continuous z=-275 Sector 11-12 -> East Stn -> Barsat -> +175 Industrial)
   addRoad(16, 10, 288, -66); // East Station forecourt entry from x=295
   addRoad(62, 10, -160, 0); // West Station Link (connects x=-132 Central Grid <-> west_c_x (-154,0) <-> x=-188 West Spine)
   addRoad(10, 124, -188, -13); // West Station Spine (z=-70 West Station forecourt -> z=0 -> z=44 River Bridge Rd!)
   addRoad(16, 10, -181, -70); // West Station forecourt entry from x=-188
 
   // 3. EAST INNER BYPASS, AIRPORT & SOUTH RING CORRIDOR
-  addRoad(10, 418, 244, 36); // East Inner Bypass (z=-168 North Connector -> z=0 -> z=240 Airport Bypass)
+  addRoad(10, 418, 244, 36); // East Inner Bypass (z=-172 North Connector -> z=0 -> z=240 Airport Bypass)
   addRoad(48, 10, 224, 240); // Connects x=244 East Inner Bypass -> x=205 South Bypass
   addRoad(10, 224, 205, 348); // South-East Arterial (z=240 -> z=350 South Ring -> z=460 Sewah NH-44)
   addRoad(10, 226, -195, 241); // West Outer Bypass (z=132 River Bridge Rd 2 -> z=350 South Ring)
   addRoad(410, 10, 5, 350); // South Ring Road (links x=-195 West Outer -> South Station -> x=205)
   addRoad(208, 10, 104, 250); // Airport Apron Bypass (links x=0 Airport -> x=205)
 
-  // 4. EXPANDED PANIPAT ROAD NETWORK (Barsat Rd clean & accessible to PVR/Mall, zero dead-end stubs)
+  // 4. EXPANDED PANIPAT ROAD NETWORK (Barsat Rd clean & accessible to PVR/Mall, zero road through Tau Devi Lal Park)
   // Barsat Road (z = 0, x = 295..535): 16m wide divided boulevard straight to UNITY ONE MORE & PVR
   addRoad(242, 16, 416, 0, false);
   for (let segX = 315; segX <= 495; segX += 46) {
@@ -168,15 +169,17 @@ export function buildEnvironment(scene, collisionSystem) {
     scene.add(fp);
   });
 
-  // East Panipat Arterials (all clean rectangular grid intersections between x=295..515 and z=-275..460)
-  addRoad(10, 740, 360, 95); // Main East-North-South Avenue (z=-275 Sector 11-12 -> z=460 Sewah NH-44)
-  addRoad(10, 455, 440, -50); // Model Town / Tau Devi Lal Park East Avenue (z=-275 -> z=+175 Industrial South)
+  // East Panipat Arterials (bypass around Tau Devi Lal Park x=340..450, z=-269..-181)
+  addRoad(10, 635, 360, 147.5); // Main East-North-South Avenue (z=-165 Park South Blvd -> z=460 Sewah NH-44)
+  addRoad(10, 350, 440, 5); // Model Town East Avenue (z=-165 Park South Blvd -> z=+175 Industrial South)
+  addRoad(10, 120, 462, -220); // Park East Bypass Blvd (z=-275 Sector 11-12 -> z=-165 Park South Blvd, east of Park wall)
+  addRoad(14, 18, 395, -173); // Tau Devi Lal Park Grand Entrance Driveway (z=-165 -> Park Gate z=-181)
   addRoad(10, 350, 515, 5); // Unity One More / BYE MOTORS / SUPER BIKE Frontage Ave (z=-165..+175)
   addRoad(32, 10, 530, -78); // BYE MOTORS driveway spur
   addRoad(32, 10, 530, 78); // SUPER BIKE driveway spur
   addRoad(225, 10, 405, -90); // Model Town East Road (x=295..515)
   addRoad(225, 10, 405, -165); // Park South Boulevard (x=295..515)
-  addRoad(460, 10, 225, -275); // Sector 11-12 North Boulevard (links x=0..440 along North edge)
+  addRoad(472, 10, 231, -275); // Sector 11-12 North Boulevard (links x=0 -> x=462 Park East Blvd along North edge)
   addRoad(225, 10, 405, 90); // Industrial North Road (x=295..515)
   addRoad(225, 10, 405, 175); // Industrial South Road (x=295..515)
 
@@ -370,7 +373,7 @@ export function buildEnvironment(scene, collisionSystem) {
       }
     }
 
-    // House Archetype Front Details
+    // House Archetype Front Details (clamped clear of roads when styleHint === 'auto')
     if (isKothi) {
       // Large Independent House / Haryana Kothi: front car parking portico, stone cladding, wide boundary wall & pillar gate
       scene.add(
@@ -385,12 +388,12 @@ export function buildEnvironment(scene, collisionSystem) {
       // Small or Middle-Class House: brick courtyard pad + boundary wall + iron gate
       if (isSmallHouse) {
         scene.add(
-          makeMesh(new THREE.BoxGeometry(w + 0.4, 0.12, 2.2), brickMat, x, 0.06, z + d / 2 + 1.1, false, 'detail')
+          makeMesh(new THREE.BoxGeometry(w + 0.4, 0.12, 1.6), brickMat, x, 0.06, z + d / 2 + 0.8, false, 'detail')
         );
       }
       scene.add(
-        makeMesh(new THREE.BoxGeometry(w + 1.8, 1.1, 0.25), makeMat(0xd8cfc0), x - w * 0.25, 0.55, z + d / 2 + 1.4, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(2.2, 1.25, 0.18), gateMat, x + w * 0.3, 0.62, z + d / 2 + 1.4, false, 'detail')
+        makeMesh(new THREE.BoxGeometry(w + 1.2, 1.1, 0.25), makeMat(0xd8cfc0), x - w * 0.2, 0.55, z + d / 2 + 1.1, false, 'detail'),
+        makeMesh(new THREE.BoxGeometry(2.0, 1.25, 0.18), gateMat, x + w * 0.3, 0.62, z + d / 2 + 1.1, false, 'detail')
       );
     }
   };
@@ -420,13 +423,13 @@ export function buildEnvironment(scene, collisionSystem) {
       if (Math.abs(cx) < 30 && Math.abs(cz) < 30) continue;
       const n = 2 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k++) {
-        const w = 8 + rnd() * 7;
-        const d = 8 + rnd() * 7;
+        const w = 8 + rnd() * 6;
+        const d = 8 + rnd() * 5.5;
         const h = (k % 3 === 1 && Math.abs(cx) > 75)
           ? 5.2 + rnd() * 1.4 // Small Indian Houses in residential colonies
           : 7.5 + rnd() * (Math.abs(cx) < 70 && Math.abs(cz) < 70 ? 32 : 12);
-        const x = cx + (k % 2 ? -1 : 1) * (6 + rnd() * 3);
-        const z = cz + (k > 1 ? 8 : -6) + (rnd() - 0.5) * 4;
+        const x = Math.max(cx - 15.5 + w / 2, Math.min(cx + 15.5 - w / 2, cx + (k % 2 ? -1 : 1) * (6 + rnd() * 3)));
+        const z = Math.max(cz - 15 + d / 2, Math.min(cz + 13.5 - d / 2, cz + (k > 1 ? 7 : -6) + (rnd() - 0.5) * 4));
         buildIndianBuilding(x, z, w, d, h, i * 7 + j * 3 + k);
       }
     }
@@ -460,11 +463,11 @@ export function buildEnvironment(scene, collisionSystem) {
     buildIndianBuilding(hx, hz, hw, 10, hHeight, idx + 1, isKothi ? 'kothi' : 'residential');
   });
 
-  // 2) Sector 11-12 North Residential Zone (x = 40..280, z = -320..-245)
+  // 2) Sector 11-12 North Residential Zone (x = 55..280, z = -320..-252, clear of x=132 ROB)
   [
     [55, -252],
     [95, -252],
-    [140, -252],
+    [154, -252],
     [185, -252],
     [235, -252],
     [70, -305],
@@ -531,23 +534,27 @@ export function buildEnvironment(scene, collisionSystem) {
     );
   };
 
-  // North-West Haryana Plains (Babarpur & Karnal Highway fields)
+  // North-West Haryana Plains (Babarpur & Karnal Highway fields, clear of x=-120 & z=-275 & x=-425)
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
-      const fx = -460 + col * 78;
-      const fz = -430 + row * 68;
+      const fx = -485 + col * 84;
+      const fz = -435 + row * 68;
       if (Math.abs(fx - -120) < 42) continue;
-      if (Math.hypot(fx - -320, fz - -235) < 55) continue;
-      addFieldPlot(fx, fz, 64, 52, fieldColors[(row * 3 + col) % fieldColors.length]);
+      if (Math.abs(fx - -425) < 40) continue;
+      if (Math.abs(fz - -275) < 34) continue;
+      if (Math.hypot(fx - -320, fz - -235) < 58) continue;
+      addFieldPlot(fx, fz, 60, 48, fieldColors[(row * 3 + col) % fieldColors.length]);
     }
   }
 
-  // West & South-West Haryana Plains (across Yamuna Canal)
+  // West & South-West Haryana Plains (across Yamuna Canal, clear of Canal Rd z=44 & River Bridge Rd z=132)
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 2; col++) {
-      const fx = -470 + col * 85;
-      const fz = -70 + row * 115;
-      addFieldPlot(fx, fz, 68, 86, fieldColors[(row + col + 1) % fieldColors.length]);
+      const fx = -485 + col * 92;
+      const fz = -70 + row * 120;
+      if (Math.abs(fx - -425) < 42 || Math.abs(fx - -330) < 40) continue;
+      if (Math.abs(fz - 44) < 50 || Math.abs(fz - 132) < 50) continue;
+      addFieldPlot(fx, fz, 62, 68, fieldColors[(row + col + 1) % fieldColors.length]);
     }
   }
 
@@ -577,7 +584,7 @@ export function buildEnvironment(scene, collisionSystem) {
   );
   for (let i = 0; i < 6; i++) {
     const vx = -345 + (i % 3) * 18;
-    const vz = -252 + Math.floor(i / 3) * 20;
+    const vz = -261 + Math.floor(i / 3) * 18;
     buildHaryanaVillageHouse(vx, vz, i);
   }
 
@@ -637,12 +644,17 @@ export function buildEnvironment(scene, collisionSystem) {
   leaves.count = tc;
   scene.add(trunks, leaves);
 
-  // Southwest Village + Farmland
-  for (let i = 0; i < 6; i++) {
-    const x = -212 + (i % 3) * 16;
-    const z = 166 + Math.floor(i / 3) * 22;
-    buildHaryanaVillageHouse(x, z, i + 1);
-  }
+  // Southwest Village + Farmland (clear of West Outer Bypass Road at x=-195)
+  [
+    [-212, 166],
+    [-212, 188],
+    [-178, 166],
+    [-178, 188],
+    [-160, 166],
+    [-160, 188],
+  ].forEach(([vx, vz], i) => {
+    buildHaryanaVillageHouse(vx, vz, i + 1);
+  });
   for (let i = 0; i < 2; i++) {
     const f = makeMesh(new THREE.PlaneGeometry(24, 22), makeMat(i % 2 ? 0xb8a23a : 0x6d9a3a), -218 + i * 26, 0.04, 215, false);
     f.rotation.x = -Math.PI / 2;
@@ -694,7 +706,7 @@ export function buildEnvironment(scene, collisionSystem) {
   const signs = [
     ['पानीपत में स्वागत है', '#0b6b3a', '#fff'],
     ['बरसत रोड · BARSAT RD →', '#0b6b3a', '#fff'],
-    ['सेवाह बस अड्डा ↓', '#1f4e8c', '#fff'],
+    ['SEWAH BUS STAND ↓', '#1f4e8c', '#fff'],
     ['UNITY ONE MORE →', '#4a352c', '#ffd070'],
     ['ताऊ देवी लाल पार्क ↑', '#1b6b4a', '#fff'],
     ['करनाल 32 किमी', '#0b6b3a', '#fff'],
@@ -703,10 +715,13 @@ export function buildEnvironment(scene, collisionSystem) {
   ];
   for (let i = 0; i < 16; i++) {
     const s = signs[i % signs.length];
+    const sx = (Math.floor(rnd() * 5) - 2) * 44 + (i % 2 ? 7 : -7);
+    const sz = (Math.floor(rnd() * 5) - 2) * 44 + (i % 3 ? 7 : -7);
+    if (Math.hypot(sx, sz) < 23 || Math.abs(sx - 88) < 10) continue;
     addSign(
       s[0],
-      (Math.floor(rnd() * 5) - 2) * 44 + (i % 2 ? 7 : -7),
-      (Math.floor(rnd() * 5) - 2) * 44 + (i % 3 ? 7 : -7),
+      sx,
+      sz,
       i % 2 ? 0 : Math.PI / 2,
       s[1],
       s[2]
@@ -719,7 +734,7 @@ export function buildEnvironment(scene, collisionSystem) {
   addSign('बरसत रोड · BARSAT ROAD →', 302, 10, -Math.PI / 2, '#0b6b3a', '#fff');
   addSign('UNITY ONE MORE · PVR →', 485, 10, -Math.PI / 2, '#2a2220', '#ffd070');
   addSign('ताऊ देवी लाल पार्क ↑', 368, -172, 0, '#1b6b4a', '#fff');
-  addSign('सेवाह बस अड्डा · SEWAH BUS STAND', 120, 450, 0, '#1f4e8c', '#fff');
+  addSign('SEWAH BUS STAND', 120, 450, 0, '#1f4e8c', '#fff');
 
   // Collectible Blue Orbs
   const orbMat = makeMat(0x66e0ff, { emissive: 0x33bbff, emissiveIntensity: 1.2 });

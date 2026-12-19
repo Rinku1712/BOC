@@ -56,8 +56,9 @@ export function buildExpandedLandmarks({
   };
 
   const addBoard = (txt, x, y, z, ry, w, h, bg, fg, fontScale = 0.5) => {
-    const pxH = Math.round((512 * h) / w);
-    const tex = createSignTexture(txt, 512, pxH, bg, fg, Math.round(pxH * fontScale));
+    const texW = w >= 14 ? 1024 : 512;
+    const pxH = Math.max(48, Math.round((texW * h) / w));
+    const tex = createSignTexture(txt, texW, pxH, bg, fg, Math.round(pxH * fontScale));
     return addFlat(w, h, tex, x, y, z, ry);
   };
 
@@ -118,7 +119,7 @@ export function buildExpandedLandmarks({
   scene.add(apron);
 
   // Sloped terracotta canopy roof + tall colonnade columns (exact Reference Image 1 feel)
-  addShell(120, 502, 68, 22, 6.2, 0xd8cfc0, 'z', -1, 120, 'Sewah Bus Stand Terminal');
+  addShell(120, 502, 68, 22, 6.2, 0xd8cfc0, 'z', -1, 120, 'SEWAH BUS STAND');
   const terracotta = makeMat(0xb55a44, { roughness: 0.72 });
   const fasciaBlue = '#1967a8';
   const canopyRoof = makeMesh(new THREE.BoxGeometry(72, 2.2, 10), terracotta, 120, 7.6, 488);
@@ -127,18 +128,22 @@ export function buildExpandedLandmarks({
     canopyRoof,
     makeMesh(new THREE.BoxGeometry(72, 0.4, 14), makeMat(0xb9b4aa), 120, 6.2, 488)
   );
-  // Tall colonnade pillars along front of terminal (z = 482)
+  // Tall colonnade pillars along front of terminal (z = 483)
   for (let px = 88; px <= 152; px += 9) {
     scene.add(makeMesh(new THREE.BoxGeometry(0.75, 6.2, 0.75), makeMat(0x8c7060), px, 3.1, 483));
     collisionSystem.addCollider({ x0: px - 0.4, x1: px + 0.4, z0: 482.6, z1: 483.4, h: 60 });
   }
-  // Iconic blue upper fascia signboard ("सामान्य बस अड्डा, सेवाह पानीपत · हरियाणा राज्य परिवहन")
-  addBoard('सामान्य बस अड्डा, सेवाह पानीपत · हरियाणा राज्य परिवहन', 120, 6.2, 482.4, Math.PI, 30, 2.2, fasciaBlue, '#ffffff', 0.48);
-  // Individual blue route bay boards
-  const bayCities = ['दिल्ली', 'करनाल', 'चंडीगढ़', 'रोहतक', 'हिसार', 'पानीपत शहर'];
+  // Large clearly readable front fascia signboard mounted cleanly proud of roof slab (z = 480.7) facing NH-44
+  scene.add(makeMesh(new THREE.BoxGeometry(30.4, 2.5, 0.25), makeMat(0x0f3b66), 120, 7.05, 480.85, false));
+  addBoard('SEWAH BUS STAND', 120, 7.05, 480.65, Math.PI, 30, 2.3, fasciaBlue, '#ffffff', 0.68);
+  addBoard('HARYANA ROADWAYS · PANIPAT', 120, 5.45, 480.75, Math.PI, 20, 0.9, '#124e82', '#fde047', 0.56);
+  // Terminal entrance header directly above building doors (z = 490.6)
+  addBoard('SEWAH BUS STAND', 120, 4.9, 490.65, Math.PI, 16, 1.35, fasciaBlue, '#ffffff', 0.62);
+  // Individual blue route bay boards (mounted cleanly forward of colonnade pillars)
+  const bayCities = ['DELHI', 'KARNAL', 'CHANDIGARH', 'ROHTAK', 'HISAR', 'PANIPAT CITY'];
   bayCities.forEach((city, i) => {
     const bx = 92 + i * 11;
-    addBoard(`बे ${i + 1} · ${city}`, bx, 4.3, 482.5, Math.PI, 6.5, 1.1, '#185a94', '#fff', 0.55);
+    addBoard(`BAY ${i + 1} · ${city}`, bx, 4.15, 482.2, Math.PI, 6.5, 0.95, '#185a94', '#fff', 0.52);
   });
 
   // Roof Indian Tricolour Flagpole
@@ -166,8 +171,8 @@ export function buildExpandedLandmarks({
     x: 102,
     z: 502.5,
     r: 2.4,
-    label: '[E] Check Sewah Bus Timetable',
-    fn: () => callbacks.toast('Sewah Departures: Delhi 5m · Karnal 8m · Chandigarh 12m · City Loop 4m'),
+    label: '[E] Check SEWAH BUS STAND Timetable',
+    fn: () => callbacks.toast('SEWAH BUS STAND Departures: Delhi 5m · Karnal 8m · Chandigarh 12m · City Loop 4m'),
   });
   addATM(152, 505, 0, -1);
 
@@ -180,7 +185,7 @@ export function buildExpandedLandmarks({
 
   // Exterior Auto/Taxi stand & street vendors
   addBoard('AUTO / TAXI STAND', 78, 3.3, 470, Math.PI, 5, 1.0, '#e8b000', '#111');
-  interactionSystem.doors.push({ n: 'Sewah Bus Stand Terminal', o: [120, 487], i: [120, 494], fe: 0, fx: Math.PI });
+  interactionSystem.doors.push({ n: 'SEWAH BUS STAND', o: [120, 487], i: [120, 494], fe: 0, fx: Math.PI });
 
   // =====================================
   // 2. UNITY ONE MORE MALL + INTEGRATED PVR CINEMA (562, 0) — Reference Image 2

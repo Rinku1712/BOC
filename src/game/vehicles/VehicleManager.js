@@ -51,18 +51,18 @@ export class VehicleManager {
     add('suv', 182.5, -140, 0, 0xf4f4f4);
     add('suv', 182.5, -146, 0, 0xf4f4f4);
 
-    // Station Taxi / Auto / Bike stands at all 4 Panipat Railway Stations
+    // Station Taxi / Auto / Bike stands in station forecourt parking aprons (clear of station approach roads)
     RAILWAY_STATIONS.forEach((st) => {
       if (st.orientation === 'horizontal') {
         const s = st.id === 'south' ? 1 : -1;
-        add('sedan', st.x - 10, st.z + s * 32, 0, 0xd8dce4);
-        add('auto', st.x - 4, st.z + s * 32, 0);
-        add('bike', st.x + 8, st.z + s * 32, 0.3);
+        add('sedan', st.x - 14, st.z + s * 28.5, 0, 0xd8dce4);
+        add('auto', st.x + 12, st.z + s * 28.5, 0);
+        add('bike', st.x + 18, st.z + s * 27.5, 0.3);
       } else {
         const s = st.id === 'west' ? -1 : 1;
-        add('sedan', st.x + s * 32, st.z - 10, Math.PI / 2, 0xd8dce4);
-        add('auto', st.x + s * 32, st.z - 4, Math.PI / 2);
-        add('scooter', st.x + s * 32, st.z + 8, Math.PI / 2);
+        add('sedan', st.x + s * 28.5, st.z - 14, Math.PI / 2, 0xd8dce4);
+        add('auto', st.x + s * 28.5, st.z + 12, Math.PI / 2);
+        add('scooter', st.x + s * 27.5, st.z + 18, Math.PI / 2);
       }
     });
 

@@ -36,7 +36,7 @@ export const MAP_POIS = [
   { id: 'mall', name: 'City Mall', x: 219, z: -125, code: 'M', color: '#a855f7', category: 'shop' },
   { id: 'cinema', name: 'City Cinema', x: 219, z: -66, code: 'F', color: '#ec4899', category: 'building' },
   { id: 'bus_stand', name: 'City Bus Stand', x: 219, z: -22, code: 'B', color: '#3b82f6', category: 'transport' },
-  { id: 'sewah_bus', name: 'Sewah Bus Stand', x: 120, z: 492, code: 'B', color: '#3b82f6', category: 'transport' },
+  { id: 'sewah_bus', name: 'SEWAH BUS STAND', x: 120, z: 492, code: 'B', color: '#3b82f6', category: 'transport' },
   { id: 'unity_mall', name: 'UNITY ONE MORE Mall', x: 560, z: 0, code: 'U', color: '#a855f7', category: 'mall' },
   { id: 'pvr_cinema', name: 'PVR Cinema', x: 582, z: 0, code: 'P', color: '#e5a93c', category: 'cinema' },
   { id: 'bye_motors', name: 'BYE MOTORS Showroom', x: 562, z: -78, code: '🚗', color: '#0ea5e9', category: 'shop' },
@@ -73,7 +73,7 @@ export const ROOM_LOCATIONS = [
   { name: 'City Mall', cx: 219, cz: -125, w: 36, d: 50 },
   { name: 'City Cinema', cx: 219, cz: -66, w: 30, d: 28 },
   { name: 'Airport Terminal', cx: 0, cz: 238, w: 70, d: 16 },
-  { name: 'Sewah Bus Stand Terminal', cx: 120, cz: 500, w: 68, d: 24 },
+  { name: 'SEWAH BUS STAND', cx: 120, cz: 500, w: 68, d: 24 },
   { name: 'UNITY ONE MORE Mall', cx: 562, cz: 0, w: 56, d: 64 },
   { name: 'PNB – Panipat National Bank', cx: 495, cz: -28, w: 18, d: 16 },
   { name: 'PDFC Bank', cx: 495, cz: 28, w: 18, d: 16 },
@@ -101,7 +101,7 @@ export function getDistrictName(x, z, activeRoomName = null) {
   if (Math.hypot(x - -24, z - 418) < 34) return 'ANDHIERA MOTORS · NH-44';
   if (Math.hypot(x - 562, z - 78) < 30) return 'SUPER BIKE Showroom · Panipat';
   if (Math.hypot(x - 562, z - 0) < 48) return 'UNITY ONE MORE Mall & PVR';
-  if (Math.hypot(x - 120, z - 490) < 52) return 'Sewah Bus Stand, Panipat';
+  if (Math.hypot(x - 120, z - 490) < 52) return 'SEWAH BUS STAND';
   if (Math.abs(x - 395) < 60 && Math.abs(z - -225) < 52) return 'Tau Devi Lal Park, Panipat';
   if (x > 295 && x < 540 && Math.abs(z) < 42) return 'Barsat Road, Panipat';
   if (x > 300 && x < 500 && z < -45 && z > -170) return 'Model Town East, Panipat';

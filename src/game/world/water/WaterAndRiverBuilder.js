@@ -120,24 +120,24 @@ export function buildWaterAndRiver(scene, collisionSystem, npcManager, lampMat) 
     }
   }
 
-  // Temple structure on ghat
-  scene.add(makeMesh(new THREE.BoxGeometry(10, 1, 10), makeMat(0xe8d9b8), 90, 0.5, 140));
-  collisionSystem.addBox(90, 140, 10, 10, 60);
+  // Temple structure on ghat (z=145 keeps 2m+ clear south of z=132 road edge at z=137)
+  scene.add(makeMesh(new THREE.BoxGeometry(10, 1, 10), makeMat(0xe8d9b8), 90, 0.5, 145));
+  collisionSystem.addBox(90, 145, 10, 10, 60);
   [
     [-3, -3],
     [3, -3],
     [-3, 3],
     [3, 3],
-  ].forEach(([a, b]) => scene.add(makeMesh(new THREE.CylinderGeometry(0.3, 0.35, 3.6, 8), cream, 90 + a, 2.8, 140 + b)));
-  scene.add(makeMesh(new THREE.BoxGeometry(8, 0.4, 8), cream, 90, 4.8, 140));
-  const sh = makeMesh(new THREE.ConeGeometry(2.8, 7, 4), saff, 90, 8.5, 140);
+  ].forEach(([a, b]) => scene.add(makeMesh(new THREE.CylinderGeometry(0.3, 0.35, 3.6, 8), cream, 90 + a, 2.8, 145 + b)));
+  scene.add(makeMesh(new THREE.BoxGeometry(8, 0.4, 8), cream, 90, 4.8, 145));
+  const sh = makeMesh(new THREE.ConeGeometry(2.8, 7, 4), saff, 90, 8.5, 145);
   sh.rotation.y = Math.PI / 4;
   scene.add(
     sh,
-    makeMesh(new THREE.SphereGeometry(0.4, 10, 8), gold, 90, 12.2, 140),
-    makeMesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 4), makeMat(0x333333), 90, 13.7, 140, false),
-    makeMesh(new THREE.BoxGeometry(1.4, 0.8, 0.05), makeMat(0xc0392b), 90.7, 14.6, 140, false),
-    makeMesh(new THREE.BoxGeometry(2, 1.6, 2), cream, 90, 1.8, 137)
+    makeMesh(new THREE.SphereGeometry(0.4, 10, 8), gold, 90, 12.2, 145),
+    makeMesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 4), makeMat(0x333333), 90, 13.7, 145, false),
+    makeMesh(new THREE.BoxGeometry(1.4, 0.8, 0.05), makeMat(0xc0392b), 90.7, 14.6, 145, false),
+    makeMesh(new THREE.BoxGeometry(2, 1.6, 2), cream, 90, 1.8, 142)
   );
 
   const ghatLight = new THREE.PointLight(0xffb060, 1.3, 38);

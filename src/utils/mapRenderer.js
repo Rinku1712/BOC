@@ -116,18 +116,20 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.lineTo(X(-132), Z(44));
   ctx.moveTo(X(-330), Z(132));
   ctx.lineTo(X(-132), Z(132));
-  // Station access & Perimeter ring roads (no road cuts through station platforms)
-  ctx.moveTo(X(-132), Z(-168));
-  ctx.lineTo(X(244), Z(-168)); // North city connector
-  ctx.moveTo(X(44), Z(-132));
-  ctx.lineTo(X(44), Z(-275)); // North-East Avenue & ROB (x=44, z=-186) clear of North Station
+  // Station access & Perimeter ring roads (no road cuts through station platforms, Mandi, or Tau Devi Lal Park)
+  ctx.moveTo(X(-132), Z(-172));
+  ctx.lineTo(X(244), Z(-172)); // North city connector
+  ctx.moveTo(X(44), Z(-172));
+  ctx.lineTo(X(44), Z(-275)); // North-East Ave across north_e_x fatak -> North City Connector
+  ctx.moveTo(X(132), Z(-132));
+  ctx.lineTo(X(132), Z(-275)); // North-East ROB Avenue & Flyover Corridor
   ctx.moveTo(X(0), Z(-238));
   ctx.lineTo(X(48), Z(-238));
   ctx.moveTo(X(0), Z(-217));
   ctx.lineTo(X(0), Z(-275)); // North Station forecourt -> Sector 11-12
   ctx.moveTo(X(244), Z(0));
   ctx.lineTo(X(535), Z(0)); // Barsat Rd (x=260 crossing -> UNITY ONE MORE & PVR)
-  ctx.moveTo(X(295), Z(-165));
+  ctx.moveTo(X(295), Z(-275));
   ctx.lineTo(X(295), Z(175));
   ctx.moveTo(X(295), Z(-66));
   ctx.lineTo(X(280), Z(-66)); // East Station forecourt
@@ -138,18 +140,22 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.moveTo(X(-188), Z(-70));
   ctx.lineTo(X(-173), Z(-70)); // West Station forecourt
   // East/West/South Airport Bypass & Sewah Highway
-  ctx.moveTo(X(244), Z(-168));
+  ctx.moveTo(X(244), Z(-172));
   ctx.lineTo(X(244), Z(240));
   ctx.lineTo(X(205), Z(240));
   ctx.lineTo(X(205), Z(460));
   ctx.moveTo(X(-195), Z(132));
   ctx.lineTo(X(-195), Z(350));
   ctx.lineTo(X(205), Z(350));
-  // Expanded Panipat East Arterials & Sewah NH-44
-  ctx.moveTo(X(360), Z(-275));
+  // Expanded Panipat East Arterials & Sewah NH-44 (clear of Tau Devi Lal Park)
+  ctx.moveTo(X(360), Z(-165));
   ctx.lineTo(X(360), Z(460));
-  ctx.moveTo(X(440), Z(-275));
+  ctx.moveTo(X(440), Z(-165));
   ctx.lineTo(X(440), Z(175));
+  ctx.moveTo(X(462), Z(-275));
+  ctx.lineTo(X(462), Z(-165));
+  ctx.moveTo(X(395), Z(-165));
+  ctx.lineTo(X(395), Z(-181));
   ctx.moveTo(X(515), Z(-165));
   ctx.lineTo(X(515), Z(175));
   ctx.moveTo(X(515), Z(-78));
@@ -161,7 +167,7 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.moveTo(X(295), Z(-165));
   ctx.lineTo(X(515), Z(-165));
   ctx.moveTo(X(0), Z(-275));
-  ctx.lineTo(X(440), Z(-275));
+  ctx.lineTo(X(462), Z(-275));
   ctx.moveTo(X(295), Z(90));
   ctx.lineTo(X(515), Z(90));
   ctx.moveTo(X(295), Z(175));
@@ -217,8 +223,8 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.strokeStyle = '#64748b';
   ctx.lineWidth = Math.max(2, 7.5 * scale);
   ctx.beginPath();
-  ctx.moveTo(X(44), Z(-136));
-  ctx.lineTo(X(44), Z(-236));
+  ctx.moveTo(X(132), Z(-136));
+  ctx.lineTo(X(132), Z(-236));
   ctx.moveTo(X(88), Z(-38));
   ctx.lineTo(X(88), Z(126));
   ctx.stroke();

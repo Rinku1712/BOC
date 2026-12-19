@@ -41,7 +41,7 @@ export function createSignTexture(text, width, height, bg, fg, fontPx) {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = fg;
-    ctx.font = `700 ${fontPx}px Mukta,"Noto Sans Devanagari",sans-serif`;
+    ctx.font = `700 ${fontPx}px Inter, Mukta, "Segoe UI", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, width / 2, height / 2 + 2);
@@ -59,7 +59,7 @@ export function createSignTexture(text, width, height, bg, fg, fontPx) {
         draw();
         texture.needsUpdate = true;
       })
-      .catch(() => {});
+      .catch(() => { });
   }
   return texture;
 }

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createInitialPlayerState, normalizePlayerState } from '@/game/core/GameState';
-import { CollisionSystem } from '@/game/systems/CollisionSystem';
+import { CollisionSystem, PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { SaveSystem } from '@/game/systems/SaveSystem';
-import { RAILWAY_CROSSINGS, RAILWAY_STATIONS } from '@/constants/gameConstants';
+import { MANDI_CENTER, RAILWAY_CROSSINGS, RAILWAY_STATIONS } from '@/constants/gameConstants';
 import { getDistrictName, MAP_POIS, ROOM_LOCATIONS } from '@/constants/worldLocations';
 import { loadSettings, saveSettings } from '@/game/core/GameConfig';
 import { MissionManager } from '@/game/missions/MissionManager';
@@ -145,7 +145,7 @@ describe('Game Core Systems', () => {
 
   it('registers expanded Panipat landmarks, banks, shops, and district names', () => {
     expect(getDistrictName(562, 0)).toBe('UNITY ONE MORE Mall & PVR');
-    expect(getDistrictName(120, 492)).toBe('Sewah Bus Stand, Panipat');
+    expect(getDistrictName(120, 492)).toBe('SEWAH BUS STAND');
     expect(getDistrictName(395, -225)).toBe('Tau Devi Lal Park, Panipat');
     expect(getDistrictName(400, 0)).toBe('Barsat Road, Panipat');
     expect(getDistrictName(400, -100)).toBe('Model Town East, Panipat');
@@ -239,19 +239,100 @@ describe('Game Core Systems', () => {
     expect(cs.getGroundY(328, 0, 0)).toBe(0);
     expect(cs.getGroundY(400, 0, 0)).toBe(0);
 
-    // North-East Railway Overbridge (x=44, z=-136..-236) rises smoothly 6.4m over North Rail Crossing (z=-186)
-    expect(cs.getGroundY(44, -136, 0)).toBeCloseTo(0, 2);
-    expect(cs.getGroundY(44, -149, 2.0)).toBeCloseTo(3.2, 1);
-    expect(cs.getGroundY(44, -186, 6.4)).toBeCloseTo(6.4, 2);
+    // North-East Railway Overbridge (x=132, z=-136..-236) rises smoothly 6.4m over North Rail Tracks (z=-186)
+    expect(cs.getGroundY(132, -136, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(132, -149, 2.0)).toBeCloseTo(3.2, 1);
+    expect(cs.getGroundY(132, -186, 6.4)).toBeCloseTo(6.4, 2);
     // Vehicle on deck at y=6.4m drives cleanly over track guards & railway without mid-span collision
-    const busOnRob = createCarMesh('bus', 44, -172, 0);
+    const busOnRob = createCarMesh('bus', 132, -172, 0);
     busOnRob.position.y = 6.4;
     expect(cs.resolveVehicle(busOnRob)).toBe(false);
     // Underneath flyovers stays at ground level (y=0)
-    expect(cs.getGroundY(44, -168, 0)).toBe(0);
+    expect(cs.getGroundY(132, -172, 0)).toBe(0);
     expect(cs.getGroundY(88, 44, 0)).toBe(0);
     // Elevated City Spine Flyover deck above main road intersection (88, 44)
     expect(cs.getGroundY(88, 44, 6.0)).toBeCloseTo(6.0, 2);
+  });
+
+  it('prevents fatak-flyover conflicts, keeps Mandi & Park unobstructed, and standardizes SEWAH BUS STAND signage', () => {
+    // 1. No railway crossing (fatak) overlaps or shares a corridor with any flyover
+    RAILWAY_CROSSINGS.forEach((cr) => {
+      PANIPAT_FLYOVERS.forEach((f) => {
+        const minX = f.axis === 'x' ? f.rampStart : f.crossCenter - f.halfWidth - 8;
+        const maxX = f.axis === 'x' ? f.rampEnd : f.crossCenter + f.halfWidth + 8;
+        const minZ = f.axis === 'z' ? f.rampStart : f.crossCenter - f.halfWidth - 8;
+        const maxZ = f.axis === 'z' ? f.rampEnd : f.crossCenter + f.halfWidth + 8;
+        const overlaps = cr.x >= minX && cr.x <= maxX && cr.z >= minZ && cr.z <= maxZ;
+        expect(overlaps).toBe(false);
+      });
+    });
+
+    // 2. No flyover overlaps Sabzi Mandi (x=38..82, z=-166..-138)
+    const mandiMinX = MANDI_CENTER.x - 22;
+    const mandiMaxX = MANDI_CENTER.x + 22;
+    const mandiMinZ = MANDI_CENTER.z - 14;
+    const mandiMaxZ = MANDI_CENTER.z + 14;
+    PANIPAT_FLYOVERS.forEach((f) => {
+      const fMinX = f.axis === 'x' ? f.rampStart : f.crossCenter - f.halfWidth;
+      const fMaxX = f.axis === 'x' ? f.rampEnd : f.crossCenter + f.halfWidth;
+      const fMinZ = f.axis === 'z' ? f.rampStart : f.crossCenter - f.halfWidth;
+      const fMaxZ = f.axis === 'z' ? f.rampEnd : f.crossCenter + f.halfWidth;
+      const overlapsMandi =
+        fMinX < mandiMaxX && fMaxX > mandiMinX && fMinZ < mandiMaxZ && fMaxZ > mandiMinZ;
+      expect(overlapsMandi).toBe(false);
+    });
+
+    // 3. Build environment & landmarks: ensure Tau Devi Lal Park interior is free of road strips, and Sewah Bus Stand uses exact name
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const inter = new InteractionSystem();
+    const env = buildEnvironment(scene, cs);
+    expect(env.materials).toBeDefined();
+
+    // No asphalt road mesh sits inside Tau Devi Lal Park lawn (x=345..445, z=-265..-185)
+    let parkRoadOverlap = false;
+    scene.traverse((obj) => {
+      if (obj.isMesh && obj.geometry?.type === 'PlaneGeometry' && Math.abs(obj.position.y - 0.022) < 0.005) {
+        const w = obj.geometry.parameters?.width || 0;
+        const h = obj.geometry.parameters?.height || 0;
+        const x0 = obj.position.x - w / 2;
+        const x1 = obj.position.x + w / 2;
+        const z0 = obj.position.z - h / 2;
+        const z1 = obj.position.z + h / 2;
+        if (x0 < 445 && x1 > 345 && z0 < -185 && z1 > -265) {
+          parkRoadOverlap = true;
+        }
+      }
+    });
+    expect(parkRoadOverlap).toBe(false);
+
+    // 4. SEWAH BUS STAND exact naming in POIs, room labels, district check, and landmark door
+    const poi = MAP_POIS.find((p) => p.id === 'sewah_bus');
+    expect(poi?.name).toBe('SEWAH BUS STAND');
+    expect(ROOM_LOCATIONS.some((r) => r.name === 'SEWAH BUS STAND')).toBe(true);
+    expect(getDistrictName(120, 492)).toBe('SEWAH BUS STAND');
+
+    buildExpandedLandmarks({
+      scene,
+      collisionSystem: cs,
+      interactionSystem: inter,
+      npcManager: nm,
+      rooms: [],
+      pointLights: [],
+      callbacks: {
+        addSeat: () => {},
+        openAtm: () => {},
+        openFood: () => {},
+        openWardrobe: () => {},
+        openCustomShop: () => {},
+        openCinemaTicket: () => {},
+        watchCinema: () => {},
+        onParkExercise: () => {},
+        toast: () => {},
+      },
+    });
+    expect(inter.doors.some((d) => d.n === 'SEWAH BUS STAND')).toBe(true);
   });
 
   it('prevents player-owned and driven vehicles from disappearing across culling and reloads', () => {
