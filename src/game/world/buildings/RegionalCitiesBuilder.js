@@ -3,11 +3,14 @@ import { createSignTexture } from '@/utils/proceduralTextures';
 import { createSeededRandom } from '@/utils/math';
 
 export const REGIONAL_ROAD_SEGMENTS = [
-  // Inter-city NH-44 Highways & Haryana Eastern Expressway
+  // Inter-city NH-44 Highways, Interchange Connectors & Haryana Eastern Expressway
   { x0: -120, z0: -1210, x1: -120, z1: -440, hw: 6 }, // Panipat <-> Karnal NH-44 GT Road
   { x0: 0, z0: 455, x1: 0, z1: 1046, hw: 6 }, // Panipat <-> Sonipat NH-44 GT Road
   { x0: 295, z0: -1210, x1: 295, z1: -270, hw: 5.5 }, // Karnal <-> Panipat Eastern Expressway
   { x0: 295, z0: 170, x1: 295, z1: 1190, hw: 5.5 }, // Panipat <-> Sonipat Eastern Expressway
+  { x0: -126, z0: -580, x1: 300, z1: -580, hw: 5.5 }, // NH-44 Karnal Interchange Link (joins Expressway service rd <-> Karnal Entry Toll)
+  { x0: -5, z0: 590, x1: 300, z1: 590, hw: 5.5 }, // NH-44 Sonipat Interchange Link (joins Expressway service rd <-> Sonipat Entry Toll)
+  { x0: 416, z0: -25, x1: 416, z1: 25, hw: 5.5 }, // Barsat Interchange Feeder connecting elevated slip ramps to Barsat Road z=0
   // Karnal City Grid Roads (z = -1200 .. -860)
   { x0: 0, z0: -1046, x1: 0, z1: -855, hw: 5.5 }, // Karnal Mall Road (stops south of rail)
   { x0: 120, z0: -1210, x1: 120, z1: -855, hw: 5 }, // Sector 12 Spine
@@ -126,14 +129,20 @@ export function buildRegionalCities({
   };
 
   // =========================================================
-  // 1. INTER-CITY CONNECTING HIGHWAYS & WELCOME ARCHES
+  // 1. INTER-CITY CONNECTING HIGHWAYS, INTERCHANGE LINKS & WELCOME ARCHES
   // =========================================================
   addRoadTo(highwayGroup, 12, 770, -120, -825); // NH-44 Panipat <-> Karnal (-440 .. -1210)
   addRoadTo(highwayGroup, 12, 591, 0, 750.5); // NH-44 Panipat <-> Sonipat (+455 .. +1046)
   addRoadTo(highwayGroup, 11, 940, 295, -740); // Haryana Eastern Expressway North (-270 .. -1210)
   addRoadTo(highwayGroup, 11, 1020, 295, 680); // Haryana Eastern Expressway South (+170 .. +1190)
+  addRoadTo(highwayGroup, 426, 11, 87, -580); // NH-44 Karnal Interchange Link (-126 .. +300) before Karnal Entrance Toll
+  addRoadTo(highwayGroup, 305, 11, 147.5, 590); // NH-44 Sonipat Interchange Link (-5 .. +300) before Sonipat Entrance Toll
+  addRoadTo(highwayGroup, 11, 52, 416, 0); // Panipat Barsat Interchange Ramp Feeder linking z=-21 & z=+21 onto Barsat Rd
 
   // Highway Direction & Welcome Boards (Panipat <-> Karnal <-> Sonipat)
+  addSignTo(highwayGroup, 'BARSAT INTERCHANGE · KARNAL / SONIPAT ↑', 428, -14, -Math.PI / 2, '#1e3a8a', '#fff', 4.8);
+  addSignTo(highwayGroup, '← KARNAL TOLL PLAZA · EXPRESSWAY →', -80, -568, 0, '#0f766e', '#fff', 4.8);
+  addSignTo(highwayGroup, '← SONIPAT TOLL PLAZA · EXPRESSWAY →', 35, 578, Math.PI, '#b45309', '#fff', 4.8);
   addSignTo(highwayGroup, 'करनाल 18 किमी · KARNAL ↑', -110, -490, 0, '#0b6b3a', '#fff', 5.0);
   addSignTo(highwayGroup, 'KARNAL CITY · करनाल में स्वागत है', -120, -760, 0, '#0f766e', '#fde047', 5.8, 12, 1.8);
   addSignTo(highwayGroup, 'PANIPAT ↓ · KARNAL ↑', 306, -560, Math.PI / 2, '#1e3a8a', '#fff', 5.0);

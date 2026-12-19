@@ -30,6 +30,52 @@ export const PANIPAT_FLYOVERS = [
     deckHeight: 6.0,
     pillarPositions: [6, 30, 58, 82],
   },
+  // Haryana Elevated Inter-City Expressway (connects Karnal <-> Panipat <-> Sonipat at y=6.8m)
+  {
+    id: 'haryana_elevated_main',
+    name: 'NH-44 / Haryana Elevated Expressway (Karnal–Panipat–Sonipat)',
+    axis: 'z',
+    crossCenter: 295,
+    halfWidth: 5.4,
+    rampStart: -854,
+    deckStart: -764,
+    deckEnd: 744,
+    rampEnd: 834,
+    deckHeight: 6.8,
+    pillarPositions: [], // twin curb portal piers instanced cleanly along shoulders (zero center piers in active road)
+    usePortalPiers: true,
+    eastBarrierGaps: [
+      [-26, -16],
+      [16, 26],
+    ],
+  },
+  // Panipat Barsat Road Elevated Slip Ramps (North & South shoulders -> merge directly onto Expressway deck)
+  {
+    id: 'panipat_entry_ramp',
+    name: 'Panipat North Barsat Interchange Ramp',
+    axis: 'x',
+    crossCenter: -21,
+    halfWidth: 4.5,
+    rampStart: 290,
+    deckStart: 290,
+    deckEnd: 324,
+    rampEnd: 410,
+    deckHeight: 6.8,
+    pillarPositions: [326, 344, 376], // strictly clear of x=360 ground cross-road
+  },
+  {
+    id: 'panipat_exit_ramp',
+    name: 'Panipat South Barsat Interchange Ramp',
+    axis: 'x',
+    crossCenter: 21,
+    halfWidth: 4.5,
+    rampStart: 290,
+    deckStart: 290,
+    deckEnd: 324,
+    rampEnd: 410,
+    deckHeight: 6.8,
+    pillarPositions: [326, 344, 376], // strictly clear of x=360 ground cross-road
+  },
 ];
 
 export function evaluateFlyoverAt(f, x, z) {
@@ -290,17 +336,30 @@ export class CollisionSystem {
       if (!moved) break;
     }
 
-    // Keep vehicles/player safely inside elevated flyover side guardrails when on deck
+    // Keep vehicles/player safely inside elevated flyover side guardrails when on deck (open at ramp merge throats)
     if (ey > 1.4) {
+      const hits = [];
       for (const f of PANIPAT_FLYOVERS) {
         const hit = evaluateFlyoverAt(f, entity.x, entity.z);
         if (hit && hit.y > 1.4 && Math.abs(ey - hit.y) < 2.2) {
-          const maxOff = f.halfWidth - radius - 0.35;
-          if (Math.abs(hit.crossOffset) > maxOff) {
-            const clamped = Math.sign(hit.crossOffset) * maxOff;
-            if (f.axis === 'x') entity.z = f.crossCenter + clamped;
-            else entity.x = f.crossCenter + clamped;
-          }
+          hits.push(hit);
+        }
+      }
+      if (hits.length === 1) {
+        const hit = hits[0];
+        const f = hit.flyover;
+        const maxOff = f.halfWidth - radius - 0.35;
+        if (Math.abs(hit.crossOffset) > maxOff) {
+          const clamped = Math.sign(hit.crossOffset) * maxOff;
+          if (f.axis === 'x') entity.z = f.crossCenter + clamped;
+          else entity.x = f.crossCenter + clamped;
+        }
+      } else if (hits.length >= 2) {
+        // Inside merge throat with East slip ramps: keep West edge guardrail solid cleanly
+        const mainHit = hits.find((h) => h.flyover.id === 'haryana_elevated_main');
+        if (mainHit) {
+          const minX = mainHit.flyover.crossCenter - mainHit.flyover.halfWidth + radius + 0.35;
+          if (entity.x < minX) entity.x = minX;
         }
       }
     }

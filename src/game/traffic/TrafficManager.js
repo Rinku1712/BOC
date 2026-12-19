@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
 import { CAR_PAINTS } from '@/game/data/vehicles/vehicleSpecs';
-import { PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
+import { evaluateFlyoverAt, PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { createSeededRandom, normalizeAngle } from '@/utils/math';
 import { createSignTexture } from '@/utils/proceduralTextures';
 
@@ -26,6 +26,7 @@ export class TrafficManager {
     this.ai2 = [];
     this.buses = [];
     this.flyoverCars = [];
+    this.interchangeCars = [];
     this.tollCars = [];
     this.emerg = [];
     this.wantedT = 0;
@@ -90,29 +91,56 @@ export class TrafficManager {
   }
 
   initFlyoverTraffic() {
-    const types = ['sedan', 'suv', 'hatch', 'premium', 'sport', 'van'];
+    const types = ['sedan', 'suv', 'hatch', 'premium', 'sport', 'van', 'truck', 'bus', 'sportbike'];
     PANIPAT_FLYOVERS.forEach((fo, fi) => {
+      if (fo.rampStart === fo.deckStart || fo.deckEnd === fo.rampEnd) return;
       const spanStart = fo.rampStart - 6;
       const spanEnd = fo.rampEnd + 6;
-      [1, -1].forEach((dir, di) => {
-        const type = types[(fi * 2 + di) % types.length];
-        const s = spanStart + (spanEnd - spanStart) * (dir > 0 ? 0.25 : 0.72);
-        const laneOff = dir * 1.9;
-        const x = fo.axis === 'x' ? s : fo.crossCenter + laneOff;
-        const z = fo.axis === 'x' ? fo.crossCenter + laneOff : s;
-        const heading =
-          fo.axis === 'x'
-            ? dir > 0
-              ? Math.PI / 2
-              : -Math.PI / 2
-            : dir > 0
-              ? 0
-              : Math.PI;
-        const car = createCarMesh(type, x, z, heading, CAR_PAINTS[(fi * 3 + di + 1) % CAR_PAINTS.length]);
-        car.rotation.order = 'YXZ';
-        this.scene.add(car);
-        this.flyoverCars.push({ c: car, fo, dir, s, spanStart, spanEnd, laneOff, sp: 11 + fi * 1.5 });
+      const isMainExp = fo.id === 'haryana_elevated_main';
+      const slotsPerDir = isMainExp ? [0.18, 0.5, 0.82] : [0.3];
+      slotsPerDir.forEach((frac, si) => {
+        [1, -1].forEach((dir, di) => {
+          const type = types[(fi * 3 + si * 2 + di) % types.length];
+          const adjFrac = dir > 0 ? frac : 1 - frac;
+          const s = spanStart + (spanEnd - spanStart) * adjFrac;
+          const laneOff = dir * (isMainExp ? 2.4 : 1.9);
+          const x = fo.axis === 'x' ? s : fo.crossCenter + laneOff;
+          const z = fo.axis === 'x' ? fo.crossCenter + laneOff : s;
+          const heading =
+            fo.axis === 'x'
+              ? dir > 0
+                ? Math.PI / 2
+                : -Math.PI / 2
+              : dir > 0
+                ? 0
+                : Math.PI;
+          const car = createCarMesh(type, x, z, heading, CAR_PAINTS[(fi * 3 + si + di + 1) % CAR_PAINTS.length]);
+          car.rotation.order = 'YXZ';
+          this.scene.add(car);
+          this.flyoverCars.push({ c: car, fo, dir, s, spanStart, spanEnd, laneOff, sp: isMainExp ? 15 + si * 1.5 : 11 + fi * 1.5 });
+        });
       });
+    });
+
+    // Interchange Loop Cars driving smoothly up Barsat North Slip Ramp -> Elevated Expressway -> Barsat South Exit Ramp
+    const icLoopPts = [
+      [416, -21],
+      [297.4, -21],
+      [297.4, 21],
+      [416, 21],
+    ];
+    [
+      { type: 'suv', k: 0, sp: 10.5 },
+      { type: 'sportbike', k: 1, sp: 12.0 },
+      { type: 'bus', k: 2, sp: 9.0 },
+    ].forEach((spec, idx) => {
+      const [sx, sz] = icLoopPts[spec.k];
+      const next = icLoopPts[(spec.k + 1) % icLoopPts.length];
+      const h = Math.atan2(next[0] - sx, next[1] - sz);
+      const car = createCarMesh(spec.type, sx, sz, h, CAR_PAINTS[(idx + 4) % CAR_PAINTS.length]);
+      car.rotation.order = 'YXZ';
+      this.scene.add(car);
+      this.interchangeCars.push({ c: car, pts: icLoopPts, k: (spec.k + 1) % icLoopPts.length, h, y: 0, sp: spec.sp });
     });
   }
 
@@ -308,6 +336,7 @@ export class TrafficManager {
         ...this.ai2.filter((a) => a.c.visible).map((a) => a.c),
         ...this.buses.map((b) => b.c),
         ...this.flyoverCars.map((f) => f.c),
+        ...this.interchangeCars.map((ic) => ic.c),
         ...this.tollCars.filter((t) => t.c.visible).map((t) => t.c),
       ].find(
         (c) => Math.hypot(c.position.x - x, c.position.z - z) < 4.5 && Math.abs((c.position.y || 0) - y) < 2.4
@@ -323,6 +352,8 @@ export class TrafficManager {
     if (idx >= 0) this.ai2.splice(idx, 1);
     idx = this.flyoverCars.findIndex((f) => f.c === car);
     if (idx >= 0) this.flyoverCars.splice(idx, 1);
+    idx = this.interchangeCars.findIndex((ic) => ic.c === car);
+    if (idx >= 0) this.interchangeCars.splice(idx, 1);
     idx = this.tollCars.findIndex((t) => t.c === car);
     if (idx >= 0) this.tollCars.splice(idx, 1);
     idx = this.buses.findIndex((b) => b.c === car);
@@ -554,6 +585,44 @@ export class TrafficManager {
       f.c.visible = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2 <= cullSq;
     }
 
+    // Barsat Interchange Slip Ramp AI vehicles (seamless transition between city road and elevated expressway)
+    for (let ii = 0; ii < this.interchangeCars.length; ii++) {
+      const ic = this.interchangeCars[ii];
+      const tg = ic.pts[ic.k];
+      const dx = tg[0] - ic.c.position.x;
+      const dz = tg[1] - ic.c.position.z;
+      const dist = Math.hypot(dx, dz);
+      const df = normalizeAngle(Math.atan2(dx, dz) - ic.h);
+      ic.h += Math.max(-2.6 * dt, Math.min(2.6 * dt, df));
+      let curSp = ic.sp * Math.max(0.25, Math.cos(df));
+      if (drivingCar && Math.abs((drivingCar.position.y || 0) - ic.y) < 2.4 && Math.hypot(drivingCar.position.x - ic.c.position.x, drivingCar.position.z - ic.c.position.z) < 11) {
+        curSp = 0;
+      }
+      if (dist > 1.2) {
+        ic.c.position.x += Math.sin(ic.h) * curSp * dt;
+        ic.c.position.z += Math.cos(ic.h) * curSp * dt;
+      } else {
+        ic.k = (ic.k + 1) % ic.pts.length;
+      }
+      let nextY = 0;
+      let pitch = 0;
+      for (let fi = 0; fi < PANIPAT_FLYOVERS.length; fi++) {
+        const hit = evaluateFlyoverAt(PANIPAT_FLYOVERS[fi], ic.c.position.x, ic.c.position.z);
+        if (hit && hit.y > nextY) {
+          nextY = hit.y;
+          if (hit.slope !== 0) {
+            const dirSign = PANIPAT_FLYOVERS[fi].axis === 'x' ? Math.sin(ic.h) : Math.cos(ic.h);
+            pitch = -hit.slope * dirSign;
+          }
+        }
+      }
+      ic.y = nextY;
+      ic.c.position.y = nextY;
+      ic.c.rotation.y = ic.h;
+      ic.c.rotation.x = pitch;
+      ic.c.visible = (ic.c.position.x - player.x) ** 2 + (ic.c.position.z - player.z) ** 2 <= cullSq;
+    }
+
     // Inter-City NH-44 highway traffic interacting with all 3 Toll Plazas (-355, -685, +690)
     for (let ti = 0; ti < this.tollCars.length; ti++) {
       const tc = this.tollCars[ti];
@@ -635,6 +704,7 @@ export class TrafficManager {
         for (let k = 0; k < this.ai2.length; k++) bumpCar(this.ai2[k].c);
         for (let k = 0; k < this.buses.length; k++) bumpCar(this.buses[k].c);
         for (let k = 0; k < this.flyoverCars.length; k++) bumpCar(this.flyoverCars[k].c);
+        for (let k = 0; k < this.interchangeCars.length; k++) bumpCar(this.interchangeCars[k].c);
         for (let k = 0; k < this.tollCars.length; k++) bumpCar(this.tollCars[k].c);
       }
     }

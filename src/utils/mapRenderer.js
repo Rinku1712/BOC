@@ -249,7 +249,7 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.stroke();
   ctx.restore();
 
-  // Elevated Flyovers (North-East Railway Overbridge & Sector 13-14 City Flyover)
+  // Elevated Flyovers (North-East ROB, Sector 13–14 Flyover & Haryana Elevated Expressway + Barsat Interchange)
   ctx.strokeStyle = '#64748b';
   ctx.lineWidth = Math.max(2, 7.5 * scale);
   ctx.beginPath();
@@ -257,6 +257,17 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.lineTo(X(132), Z(-236));
   ctx.moveTo(X(88), Z(-38));
   ctx.lineTo(X(88), Z(126));
+  ctx.stroke();
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = Math.max(2.5, 9 * scale);
+  ctx.beginPath();
+  ctx.moveTo(X(295), Z(-854));
+  ctx.lineTo(X(295), Z(834));
+  ctx.moveTo(X(290), Z(-21));
+  ctx.lineTo(X(410), Z(-21));
+  ctx.moveTo(X(290), Z(21));
+  ctx.lineTo(X(410), Z(21));
   ctx.stroke();
 
   // Buildings

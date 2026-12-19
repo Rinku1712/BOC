@@ -369,67 +369,138 @@ export function buildEnvironment(scene, collisionSystem) {
       scene.add(surf, line);
     };
 
-    // Main Elevated Deck
+    const addBarrierSegments = (startAlong, endAlong, sideOff, gaps = []) => {
+      const spans = [];
+      let cur = startAlong;
+      const sortedGaps = [...gaps].sort((a, b) => a[0] - b[0]);
+      for (const [g0, g1] of sortedGaps) {
+        if (g0 > cur) spans.push([cur, g0]);
+        cur = Math.max(cur, g1);
+      }
+      if (cur < endAlong) spans.push([cur, endAlong]);
+
+      spans.forEach(([s0, s1]) => {
+        const sLen = s1 - s0;
+        if (sLen < 0.5) return;
+        const mid = (s0 + s1) * 0.5;
+        scene.add(
+          makeMesh(
+            new THREE.BoxGeometry(isX ? sLen : 0.36, 0.9, isX ? 0.36 : sLen),
+            barrierMat,
+            isX ? mid : f.crossCenter + sideOff,
+            h + 0.45,
+            isX ? f.crossCenter + sideOff : mid
+          )
+        );
+      });
+    };
+
+    // Main Elevated Deck + Side Crash Barriers (respecting open interchange ramp throats)
     addDeckPart(isX ? deckMid : f.crossCenter, h - 0.4, isX ? f.crossCenter : deckMid, deckLen, 0.8, 0);
-    // Side Concrete Crash Barriers + Streetlights along elevated deck
     [-f.halfWidth + 0.2, f.halfWidth - 0.2].forEach((sideOff) => {
-      const bx = isX ? deckMid : f.crossCenter + sideOff;
-      const bz = isX ? f.crossCenter + sideOff : deckMid;
-      scene.add(
-        makeMesh(
-          new THREE.BoxGeometry(isX ? deckLen : 0.36, 0.9, isX ? 0.36 : deckLen),
-          barrierMat,
-          bx,
-          h + 0.45,
-          bz
-        )
-      );
+      const gaps = !isX && sideOff > 0 && f.eastBarrierGaps ? f.eastBarrierGaps : [];
+      addBarrierSegments(f.deckStart, f.deckEnd, sideOff, gaps);
     });
-    for (let p = f.deckStart + 12; p < f.deckEnd; p += 26) {
-      const lx = isX ? p : f.crossCenter - f.halfWidth + 0.3;
-      const lz = isX ? f.crossCenter - f.halfWidth + 0.3 : p;
-      scene.add(
-        makeMesh(new THREE.CylinderGeometry(0.1, 0.12, 5, 6), makeMat(0x333333), lx, h + 2.5, lz, false),
-        makeMesh(new THREE.SphereGeometry(0.38, 8, 8), lampMat, lx, h + 5.1, lz, false)
-      );
+
+    // Instanced Streetlights along elevated deck (minimal draw calls)
+    const lampStep = deckLen > 400 ? 52 : 26;
+    const lampLocs = [];
+    for (let p = f.deckStart + 14; p < f.deckEnd - 8; p += lampStep) {
+      lampLocs.push(p);
+    }
+    if (lampLocs.length) {
+      const fPoleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.12, 5, 5), makeMat(0x333333), lampLocs.length);
+      const fBulbInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.38, 6, 5), lampMat, lampLocs.length);
+      const dmFly = new THREE.Object3D();
+      lampLocs.forEach((p, idx) => {
+        const lx = isX ? p : f.crossCenter - f.halfWidth + 0.35;
+        const lz = isX ? f.crossCenter - f.halfWidth + 0.35 : p;
+        dmFly.position.set(lx, h + 2.5, lz);
+        dmFly.rotation.set(0, 0, 0);
+        dmFly.scale.setScalar(1);
+        dmFly.updateMatrix();
+        fPoleInst.setMatrixAt(idx, dmFly.matrix);
+        dmFly.position.set(lx, h + 5.1, lz);
+        dmFly.updateMatrix();
+        fBulbInst.setMatrixAt(idx, dmFly.matrix);
+      });
+      scene.add(fPoleInst, fBulbInst);
     }
 
-    // Sloped Entry/Exit Ramps
-    const hyp1 = Math.hypot(ramp1Len, h);
-    const ang1 = Math.atan2(h, ramp1Len);
-    const mid1 = (f.rampStart + f.deckStart) / 2;
-    addDeckPart(isX ? mid1 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid1, hyp1, 0.8, isX ? ang1 : -ang1);
+    // Sloped Entry/Exit Ramps + Ramp Crash Curbs
+    if (ramp1Len > 0.5) {
+      const hyp1 = Math.hypot(ramp1Len, h);
+      const ang1 = Math.atan2(h, ramp1Len);
+      const mid1 = (f.rampStart + f.deckStart) / 2;
+      addDeckPart(isX ? mid1 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid1, hyp1, 0.8, isX ? ang1 : -ang1);
+    }
+    if (ramp2Len > 0.5) {
+      const hyp2 = Math.hypot(ramp2Len, h);
+      const ang2 = Math.atan2(h, ramp2Len);
+      const mid2 = (f.deckEnd + f.rampEnd) / 2;
+      addDeckPart(isX ? mid2 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid2, hyp2, 0.8, isX ? -ang2 : ang2);
+    }
 
-    const hyp2 = Math.hypot(ramp2Len, h);
-    const ang2 = Math.atan2(h, ramp2Len);
-    const mid2 = (f.deckEnd + f.rampEnd) / 2;
-    addDeckPart(isX ? mid2 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid2, hyp2, 0.8, isX ? -ang2 : ang2);
+    // Concrete Support Piers (h: 5.0 collider so elevated vehicles pass unobstructed overhead)
+    if (f.usePortalPiers) {
+      const busyZ = [-685, -580, -440, -275, -172, -165, -90, 0, 90, 175, 240, 350, 460, 590, 690];
+      const portalZ = [];
+      for (let z = f.deckStart + 14; z <= f.deckEnd - 14; z += 48) {
+        if (busyZ.some((bz) => Math.abs(z - bz) < 16)) continue;
+        portalZ.push(z);
+      }
+      if (portalZ.length) {
+        const pierInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.72, h - 0.4, 8), concreteMat, portalZ.length * 2);
+        const capInst = new THREE.InstancedMesh(new THREE.BoxGeometry(w + 1.8, 0.7, 1.3), concreteMat, portalZ.length);
+        const dmP = new THREE.Object3D();
+        portalZ.forEach((pz, idx) => {
+          [-f.halfWidth - 0.35, f.halfWidth + 0.35].forEach((xOff, sideI) => {
+            const px = f.crossCenter + xOff;
+            dmP.position.set(px, (h - 0.4) * 0.5, pz);
+            dmP.rotation.set(0, 0, 0);
+            dmP.scale.setScalar(1);
+            dmP.updateMatrix();
+            pierInst.setMatrixAt(idx * 2 + sideI, dmP.matrix);
+            collisionSystem.addCollider({ x0: px - 0.7, x1: px + 0.7, z0: pz - 0.7, z1: pz + 0.7, h: 5.0 });
+          });
+          dmP.position.set(f.crossCenter, h - 0.75, pz);
+          dmP.updateMatrix();
+          capInst.setMatrixAt(idx, dmP.matrix);
+        });
+        scene.add(pierInst, capInst);
+      }
+    } else {
+      f.pillarPositions.forEach((pos) => {
+        const px = isX ? pos : f.crossCenter;
+        const pz = isX ? f.crossCenter : pos;
+        scene.add(makeMesh(new THREE.CylinderGeometry(0.75, 0.95, h - 0.4, 10), concreteMat, px, (h - 0.4) / 2, pz));
+        collisionSystem.addCollider({ x0: px - 0.85, x1: px + 0.85, z0: pz - 0.85, z1: pz + 0.85, h: 4.8 });
+      });
+    }
 
-    // Concrete Support Piers (h: 4.8 collider so elevated vehicles pass unobstructed overhead)
-    f.pillarPositions.forEach((pos) => {
-      const px = isX ? pos : f.crossCenter;
-      const pz = isX ? f.crossCenter : pos;
-      scene.add(makeMesh(new THREE.CylinderGeometry(0.75, 0.95, h - 0.4, 12), concreteMat, px, (h - 0.4) / 2, pz));
-      collisionSystem.addCollider({ x0: px - 0.85, x1: px + 0.85, z0: pz - 0.85, z1: pz + 0.85, h: 4.8 });
-    });
+    // Overhead Highway Direction Boards
+    const addFlySign = (txt, posAlong, bg = '#0b6b3a', fg = '#ffffff') => {
+      const gx = isX ? posAlong : f.crossCenter;
+      const gz = isX ? f.crossCenter : posAlong;
+      const gTex = createSignTexture(txt, 512, 96, bg, fg, 28);
+      const gm = makeMesh(new THREE.PlaneGeometry(8.2, 1.5), new THREE.MeshBasicMaterial({ map: gTex, side: THREE.DoubleSide }), gx, h + 4.4, gz, false);
+      if (isX) gm.rotation.y = Math.PI / 2;
+      scene.add(gm);
+    };
 
-    // Overhead Highway Direction Board
-    const gPos = f.deckStart + 18;
-    const gx = isX ? gPos : f.crossCenter;
-    const gz = isX ? f.crossCenter : gPos;
-    const gTex = createSignTexture(
-      f.id === 'north_rail_flyover'
-        ? 'RAILWAY OVERBRIDGE · SEC 11–12 / NORTH STN'
-        : 'FLYOVER · AIRPORT / SEWAH',
-      512,
-      96,
-      '#0b6b3a',
-      '#ffffff',
-      30
-    );
-    const gm = makeMesh(new THREE.PlaneGeometry(7.2, 1.4), new THREE.MeshBasicMaterial({ map: gTex, side: THREE.DoubleSide }), gx, h + 4.4, gz, false);
-    if (isX) gm.rotation.y = Math.PI / 2;
-    scene.add(gm);
+    if (f.id === 'north_rail_flyover') {
+      addFlySign('RAILWAY OVERBRIDGE · SEC 11–12 / NORTH STN', f.deckStart + 18);
+    } else if (f.id === 'city_spine_flyover') {
+      addFlySign('FLYOVER · AIRPORT / SEWAH', f.deckStart + 18);
+    } else if (f.id === 'haryana_elevated_main') {
+      addFlySign('KARNAL ↑ · NH-44 ELEVATED EXPRESSWAY · SONIPAT ↓', -730);
+      addFlySign('← BARSAT RD INTERCHANGE · KARNAL ↑ | SONIPAT ↓', -38, '#1e3a8a', '#ffffff');
+      addFlySign('SONIPAT ↓ · MURTHAL / DELHI HIGHWAY', 710);
+    } else if (f.id === 'panipat_entry_ramp') {
+      addFlySign('ELEVATED EXPRESSWAY · KARNAL ↑ / SONIPAT ↓', f.deckEnd + 16, '#1e3a8a', '#ffffff');
+    } else if (f.id === 'panipat_exit_ramp') {
+      addFlySign('PANIPAT EXIT · BARSAT RD / CITY CENTER ↓', f.deckEnd + 16);
+    }
   };
   PANIPAT_FLYOVERS.forEach(buildFlyover);
 

@@ -75,7 +75,8 @@ export function FullMapModal() {
     ctx.textAlign = 'center';
     ctx.fillText('NH-44 Karnal Highway', X(-120), Z(-530));
     ctx.fillText('NH-44 Sonipat Highway', X(0), Z(585));
-    ctx.fillText('Eastern Haryana Expressway', X(305), Z(-480));
+    ctx.fillText('NH-44 Elevated Expressway', X(305), Z(-480));
+    ctx.fillText('Barsat Interchange', X(365), Z(-32));
     ctx.fillText('Barsat Road', X(415), Z(-14));
     ctx.fillText('NH-44 Sewah', X(240), Z(450));
     ctx.fillText('Model Town East', X(405), Z(-110));

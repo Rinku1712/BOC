@@ -1510,6 +1510,8 @@ export class GameManager {
         for (let i = 0; i < buses.length; i++) buf.push(buses[i].c);
         const fc = this.trafficManager.flyoverCars;
         if (fc) for (let i = 0; i < fc.length; i++) buf.push(fc[i].c);
+        const ic = this.trafficManager.interchangeCars;
+        if (ic) for (let i = 0; i < ic.length; i++) buf.push(ic[i].c);
         const tc = this.trafficManager.tollCars;
         if (tc) for (let i = 0; i < tc.length; i++) buf.push(tc[i].c);
       }

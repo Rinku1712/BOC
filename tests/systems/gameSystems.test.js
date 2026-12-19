@@ -901,4 +901,54 @@ describe('Game Core Systems', () => {
     carS.position.set(3, 0, 690);
     expect(cs.resolveVehicle(carS)).toBe(false);
   });
+
+  it('connects Panipat, Karnal and Sonipat via an elevated NH-44 flyover & Barsat interchange with clear underpasses', () => {
+    const exp = PANIPAT_FLYOVERS.find((f) => f.id === 'haryana_elevated_main');
+    const entryRamp = PANIPAT_FLYOVERS.find((f) => f.id === 'panipat_entry_ramp');
+    const exitRamp = PANIPAT_FLYOVERS.find((f) => f.id === 'panipat_exit_ramp');
+    expect(exp).toBeDefined();
+    expect(entryRamp).toBeDefined();
+    expect(exitRamp).toBeDefined();
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const vm = new VehicleManager(scene);
+    const audio = new AudioSystem();
+    buildEnvironment(scene, cs);
+
+    // 1. Barsat Interchange ramp rises smoothly y=0 -> 3.4m -> 6.8m and merges cleanly into Expressway
+    expect(cs.getGroundY(410, -21, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(367, -21, 3.0)).toBeCloseTo(3.4, 1);
+    expect(cs.getGroundY(310, -21, 6.8)).toBeCloseTo(6.8, 2);
+    expect(cs.getGroundY(295, 0, 6.8)).toBeCloseTo(6.8, 2);
+    // Karnal & Sonipat terminal ramps reach y=0 smoothly into city boulevards
+    expect(cs.getGroundY(295, -854, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(295, -809, 3.4)).toBeCloseTo(3.4, 1);
+    expect(cs.getGroundY(295, 834, 0)).toBeCloseTo(0, 2);
+    expect(cs.getGroundY(295, 789, 3.4)).toBeCloseTo(3.4, 1);
+
+    // 2. Open merge throat allows turning between slip ramp and main viaduct without invisible wall
+    const mergeCar = createCarMesh('suv', 298, -21, Math.PI);
+    mergeCar.position.y = 6.8;
+    expect(cs.resolveVehicle(mergeCar)).toBe(false);
+    // Ground Barsat Rd (295, 0) & cross-streets stay completely clear of portal piers (y=0)
+    const groundBus = createCarMesh('bus', 295, 0, Math.PI / 2);
+    expect(cs.resolveVehicle(groundBus)).toBe(false);
+    const crossCar = createCarMesh('sedan', 360, 21, 0);
+    expect(cs.resolveVehicle(crossCar)).toBe(false);
+
+    // 3. Connected feeder roads bridge Eastern Expressway with Toll Plaza approaches & Barsat Rd
+    expect(isPointOnPanipatRoad(100, -580, 0)).toBe(true);
+    expect(isPointOnPanipatRoad(120, 590, 0)).toBe(true);
+    expect(isPointOnPanipatRoad(416, 10, 0)).toBe(true);
+
+    // 4. AI vehicles cruise both the 1.7km Elevated Expressway and Barsat Interchange Ramp Circuit
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const expTraffic = tm.flyoverCars.filter((f) => f.fo.id === 'haryana_elevated_main');
+    expect(expTraffic.length).toBeGreaterThanOrEqual(4);
+    expect(tm.interchangeCars.length).toBeGreaterThanOrEqual(2);
+    tm.update(0.25, { player: createInitialPlayerState(), drivingCar: null, ewLight: 'G', barClosed: false, toast: () => { } });
+    expect(tm.interchangeCars.some((ic) => ic.y > 0)).toBe(true);
+  });
 });
