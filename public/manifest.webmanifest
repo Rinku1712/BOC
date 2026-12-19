@@ -1,0 +1,16 @@
+{
+  "name": "BEYOND THE CITY",
+  "short_name": "BeyondTheCity",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#06090e",
+  "theme_color": "#e5a93c",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -8,11 +8,12 @@ export function TouchControls() {
   const joyTouchIdRef = useRef(null);
   const [sprintToggle, setSprintToggle] = useState(false);
 
-  if (!state.started || state.paused || state.cinematic || state.activeModal) return null;
+  if (!state.started || state.paused || state.orientationLocked || state.cinematic || state.activeModal) return null;
 
   const kind = state.vehicleTelemetry?.kind || null; // 'car' | 'boat' | 'plane' | null
   const isDriving = kind === 'car' || kind === 'boat';
   const isFlying = kind === 'plane';
+  const hasTollPrompt = !!state.interactionPrompt?.includes('Pay ');
 
   const setKey = (code, down) => {
     gameManager.keys[code] = down ? 1 : 0;
@@ -49,7 +50,7 @@ export function TouchControls() {
       dy /= l;
     }
     gameManager.joy.x = dx;
-    gameManager.joy.y = dy;
+    gameManager.joy.y = isDriving ? 0 : dy;
     if (isFlying) {
       gameManager.keys.KeyA = dx < -0.25 ? 1 : 0;
       gameManager.keys.KeyD = dx > 0.25 ? 1 : 0;
@@ -169,18 +170,47 @@ export function TouchControls() {
           </>
         ) : isDriving ? (
           <>
+            {hasTollPrompt && (
+              <button
+                type="button"
+                className="is-primary"
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  gameManager.interact();
+                }}
+              >
+                Toll
+              </button>
+            )}
             <button type="button" className="is-primary" {...holdBtn('KeyW')}>
               Gas
             </button>
             <button type="button" className="is-warn" {...holdBtn('KeyS')}>
               Brake
             </button>
+            <button type="button" {...holdBtn('Space')}>
+              H-Brake
+            </button>
+            {kind === 'car' && (
+              <button
+                type="button"
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const mode = gameManager.vehicleManager?.carController?.cycleHeadlights?.();
+                  if (mode) gameManager.toast(`Headlights: ${mode}`);
+                }}
+              >
+                Lights
+              </button>
+            )}
             <button
               type="button"
               onTouchStart={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                gameManager.interact();
+                gameManager.specialActionF();
               }}
             >
               Exit

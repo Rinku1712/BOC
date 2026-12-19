@@ -52,6 +52,7 @@ export function MainScene() {
   };
 
   const handleTouchStart = (e) => {
+    if (e.target !== e.currentTarget && e.target?.tagName !== 'CANVAS') return;
     const t = e.changedTouches?.[0];
     if (!t) return;
     cameraTouchIdRef.current = t.identifier;

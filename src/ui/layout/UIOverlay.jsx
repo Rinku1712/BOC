@@ -14,6 +14,7 @@ import { HospitalModal } from '@/ui/interactions/HospitalModal';
 import { SaveSlotsModal } from '@/ui/interactions/SaveSlotsModal';
 import { DealershipModal } from '@/ui/interactions/DealershipModal';
 import { TouchControls } from '@/ui/interactions/TouchControls';
+import { OrientationLockOverlay } from '@/ui/components/OrientationLockOverlay';
 import { LoadingScene } from '@/game/scenes/LoadingScene';
 
 const FullMapModal = lazy(() =>
@@ -48,6 +49,7 @@ export function UIOverlay() {
       <DealershipModal />
       <StoryAboutModal />
       <TouchControls />
+      <OrientationLockOverlay />
       <LoadingScene
         visible={!!loadingState?.loading}
         progress={loadingState?.progress ?? 0}

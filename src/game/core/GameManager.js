@@ -79,6 +79,7 @@ export class GameManager {
     this.worldStreaming = new WorldStreamingSystem();
     this.effectiveProfile = resolveEffectiveProfile(this.settings, this.performanceSystem.deviceCaps);
     this.tabHidden = false;
+    this.orientationLocked = false;
     this.bootState = {
       loading: false,
       coreReady: false,
@@ -1288,13 +1289,32 @@ export class GameManager {
   // ============================================
   // MAIN 60FPS FRAME TICK
   // ============================================
+  setOrientationLocked(locked) {
+    const next = !!locked;
+    if (this.orientationLocked === next) return;
+    this.orientationLocked = next;
+    if (next) {
+      this.keys = {};
+      this.joy.x = 0;
+      this.joy.y = 0;
+      this.audio?.setCarEngine?.(false, 0);
+      this.audio?.setCraftSound?.(false, 50);
+    }
+    this.emitSnapshot(true);
+  }
+
   tick(rawDt) {
     if (!this.initialized) return;
     if (this.tabHidden || (typeof document !== 'undefined' && document.hidden)) return;
     const dt = Math.min(rawDt, 0.05);
 
     const isSimRunning =
-      this.started && !this.paused && !this.cinematic && !this.dialogue && !this.activeModal;
+      this.started &&
+      !this.paused &&
+      !this.orientationLocked &&
+      !this.cinematic &&
+      !this.dialogue &&
+      !this.activeModal;
 
     if (
       this.performanceSystem.recordFrame(rawDt, isSimRunning, this.settings.preset === 'auto', () => {
@@ -1625,6 +1645,7 @@ export class GameManager {
     return {
       started: this.started,
       paused: this.paused,
+      orientationLocked: this.orientationLocked,
       cinematic: this.cinematic,
       showIntroCard: this.showIntroCard,
       activeModal: this.activeModal,
