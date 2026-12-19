@@ -14,12 +14,13 @@ export function getActivePrompt({
   nearCar,
   nearLandmark,
   npcDialogues,
+  tollPrompt,
 }) {
   if (dlgOn || menuOpen || cinematic) return null;
   if (sitting) return '[E] Stand up';
   if (flyingPlane) return null;
   if (sailingBoat) return '[F] Exit boat';
-  if (drivingCar) return '[E / F] Exit · [X] Paint · [H] Lights';
+  if (drivingCar) return tollPrompt?.label || '[E / F] Exit · [X] Paint · [H] Lights';
   if (nearBoat) return `[F] Board ${nearBoat.name}`;
   if (nearDoor) return nearDoor.out ? `[F] Enter ${nearDoor.d.n}` : `[F] Exit ${nearDoor.d.n}`;
   if (nearSpot) return nearSpot.label;

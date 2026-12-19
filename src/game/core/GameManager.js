@@ -37,6 +37,7 @@ import { WildlifeManager } from '@/game/npcs/WildlifeManager';
 import { TrafficSignals } from '@/game/traffic/TrafficSignals';
 import { RailwaySystem } from '@/game/traffic/RailwaySystem';
 import { TrafficManager } from '@/game/traffic/TrafficManager';
+import { ChallanSystem } from '@/game/systems/ChallanSystem';
 import { WorldManager } from '@/game/world/WorldManager';
 import { MissionManager } from '@/game/missions/MissionManager';
 import { PHONE_STORY_EVENTS } from '@/game/data/missions/missionsData';
@@ -306,6 +307,7 @@ export class GameManager {
     });
     this.railwaySystem = new RailwaySystem(scene, this.collisionSystem, this.npcManager, this.audio);
     this.trafficManager = new TrafficManager(scene, this.vehicleManager, this.npcManager, this.audio);
+    this.challanSystem = new ChallanSystem({ scene, npcManager: this.npcManager, audioSystem: this.audio });
     this._indexWorldChunks();
     this.applySettings(this.settings);
     this._emitBootState({
@@ -590,6 +592,13 @@ export class GameManager {
       this.playerController.swimming = false;
     }
     this.navigationSystem?.clearWaypoint();
+    if (this.challanSystem) {
+      this.challanSystem.activeNotice = null;
+      this.challanSystem.noticeTimer = 0;
+      this.challanSystem.overspeedTimer = 0;
+      this.challanSystem.wrongSideTimer = 0;
+      this.challanSystem.noParkingTimer = 0;
+    }
     this.dialogue = null;
     this.cancelIncomingRing();
     this.lastEventTime = performance.now();
@@ -959,6 +968,20 @@ export class GameManager {
     return true;
   }
 
+  payChallan(challanId) {
+    if (!this.challanSystem) return { ok: false };
+    const res = this.challanSystem.payChallan(this.player, challanId, (m) => this.toast(m));
+    this.emitSnapshot(true);
+    return res;
+  }
+
+  payAllChallans() {
+    if (!this.challanSystem) return { ok: false };
+    const res = this.challanSystem.payAllChallans(this.player, (m) => this.toast(m));
+    this.emitSnapshot(true);
+    return res;
+  }
+
   selectOutfitOption(categoryName, optionIndex) {
     const group = WARDROBE_CATALOG[categoryName];
     if (!group) return;
@@ -1170,6 +1193,10 @@ export class GameManager {
     }
     if (this.vehicleManager?.drivingCar) {
       const dc = this.vehicleManager.drivingCar;
+      if (this.worldManager?.tollPlaza?.tryPayToll(dc, this.player, (m) => this.toast(m), this.audio)) {
+        this.emitSnapshot(true);
+        return;
+      }
       const ownedKey = dc.userData?.ownedKey;
       this.vehicleManager.exitCar(this.player, this.audio, this.collisionSystem);
       if (ownedKey && Array.isArray(this.player.ownedVehicles)) {
@@ -1327,7 +1354,10 @@ export class GameManager {
       this.worldManager?.water || null
     );
     this.weatherSystem?.update(dt, this.started && this.player.rain, this.player.x, this.player.z);
-    this.worldManager?.update(dt, this.player, (m) => this.toast(m), prof.presetKey !== 'low');
+    this.worldManager?.update(dt, this.player, (m) => this.toast(m), prof.presetKey !== 'low', {
+      drivingCar,
+      tollVehicles: this.trafficManager?.getTollActiveVehicles?.() || [],
+    });
 
     if (isSimRunning) {
       const now = performance.now();
@@ -1456,6 +1486,13 @@ export class GameManager {
       barClosed: this.railwaySystem ? this.railwaySystem.barClosed : false,
       toast: (m) => this.toast(m),
     });
+    this.challanSystem?.update(dt, {
+      player: P,
+      drivingCar: driving,
+      trafficSignals: this.trafficSignals,
+      railwayNetwork: this.railwaySystem,
+      toast: (m) => this.toast(m),
+    });
 
     // Headlights on all cars (reuse pre-allocated buffer & throttle when not driving)
     this._headlightFrame++;
@@ -1473,6 +1510,8 @@ export class GameManager {
         for (let i = 0; i < buses.length; i++) buf.push(buses[i].c);
         const fc = this.trafficManager.flyoverCars;
         if (fc) for (let i = 0; i < fc.length; i++) buf.push(fc[i].c);
+        const tc = this.trafficManager.tollCars;
+        if (tc) for (let i = 0; i < tc.length; i++) buf.push(tc[i].c);
       }
       this.vehicleManager.carController.updateHeadlights(driving, buf, P.t);
     }
@@ -1623,7 +1662,9 @@ export class GameManager {
         inv: { ...P.inv },
         msgs: [...P.msgs],
         calls: [...P.calls],
+        challans: [...(P.challans || [])],
       },
+      challanNotice: this.challanSystem?.activeNotice || null,
       locationName: getDistrictName(P.x, P.z, this.activeRoom?.name || null),
       waypoint: wp ? { ...wp, distance: wpDist } : null,
       openMissions: this.missionManager ? this.missionManager.getOpenMissions(P) : [],
@@ -1646,6 +1687,7 @@ export class GameManager {
         nearCar: this.nearCar,
         nearLandmark: this.nearLandmark,
         npcDialogues: DIALOGUE_NPCS,
+        tollPrompt: this.worldManager?.tollPlaza?.getPromptForDriver(this.vehicleManager?.drivingCar) || null,
       }),
       mmItems: this.worldManager ? this.worldManager.mmItems : [],
       orbsPositions: this.worldManager

@@ -83,9 +83,10 @@ export const PANIPAT_ROAD_SEGMENTS = [
   { x0: 292, z0: 90, x1: 518, z1: 90, hw: 5 },
   { x0: 292, z0: 175, x1: 518, z1: 175, hw: 5 },
   { x0: -425, z0: -275, x1: 467, z1: -275, hw: 5.5 },
-  // North & West Plains Rural Loop
-  { x0: -120, z0: -280, x1: -120, z1: -128, hw: 6 },
-  { x0: -425, z0: -280, x1: -425, z1: 49, hw: 5 },
+  // North & West Plains Rural Loop (extended north for Karnal Road Toll Plaza & NW closed loop)
+  { x0: -120, z0: -446, x1: -120, z1: -128, hw: 6 },
+  { x0: -425, z0: -440, x1: -120, z1: -440, hw: 5 },
+  { x0: -425, z0: -446, x1: -425, z1: 49, hw: 5 },
   { x0: -330, z0: 39, x1: -330, z1: 137, hw: 4.5 },
 ];
 
@@ -148,6 +149,7 @@ export function isBlockedForVegetation(x, z) {
   if (Math.abs(x - 395) < 66 && Math.abs(z - -225) < 56) return true; // Tau Devi Lal Park (has dedicated park trees)
   if (x > -10 && x < 310 && z < -232 && z > -340) return true; // Sector 11-12 North houses
   if (x > -65 && x < 385 && z > 350 && z < 540) return true; // Sewah Bus Stand, ANDHIERA MOTORS & NH-44 apron
+  if (Math.abs(x - -120) < 22 && z < -280 && z > -452) return true; // Karnal Road Toll Plaza flared apron & NH-44 lane approaches
   if (Math.hypot(x - -320, z - -225) < 52) return true; // Babarpur village & Johad pond
   if (x > -235 && x < -145 && z > 152 && z < 238) return true; // Old Village & farms
   return false;
@@ -291,10 +293,11 @@ export function buildEnvironment(scene, collisionSystem) {
   addRoad(12, 120, 0, 405); // South Station (z=350) -> Sewah NH-44 Highway (z=460)
   addRoad(418, 14, 156, 460); // Sewah NH-44 Highway (x=-48 ANDHIERA MOTORS -> x=0 -> x=120 Sewah Bus Stand -> x=205 -> x=360 East Ave)
 
-  // 6. NORTH & WEST HARYANA PLAINS RURAL LOOP (closed loop, zero dead-end stubs)
-  addRoad(12, 150, -120, -203); // GT Road North (z=-132 Central Grid across z=-168 & Rail Tracks to Sector 11-12 z=-275)
+  // 6. NORTH & WEST HARYANA PLAINS RURAL LOOP (closed loop, zero dead-end stubs, extended for Karnal Toll Plaza)
+  addRoad(12, 316, -120, -286); // GT Road North / Karnal Highway (z=-128 across Rail & NW Link through Karnal Toll Plaza -355 to z=-444)
+  addRoad(315, 10, -272.5, -440); // North Karnal Bypass Loop (x=-425 Babarpur North <-> x=-120 Karnal Highway)
   addRoad(430, 10, -210, -275); // North-West Rural Link (x=-425 Babarpur West -> x=-120 GT Rd -> x=0 North Blvd)
-  addRoad(10, 329, -425, -115.5); // Babarpur West Agricultural Link (z=-275 NW Link <-> z=+44 Canal Rd)
+  addRoad(10, 494, -425, -198); // Babarpur West Agricultural Link (z=-445 North Loop <-> z=+49 Canal Rd)
   addRoad(135, 8, -365, 44); // West Canal Farm Road (x=-425 <-> x=-300 River Bridge 1)
   addRoad(8, 98, -330, 88); // West Haryana Agricultural Link (z=44 Canal Rd <-> z=132 River Bridge 2)
 
@@ -422,101 +425,129 @@ export function buildEnvironment(scene, collisionSystem) {
   // =====================================
   // AUTHENTIC INDIAN HOUSES, MARKETS & BUILDINGS
   // =====================================
-  const wallCols = [0xf2ece0, 0xe8d5b8, 0xd9c2a3, 0xc97b58, 0xd8e2e8, 0xe5d3b3];
-  const trimCols = [0x8b4532, 0x2f4f7a, 0x4b5563, 0x1b6b4a];
+  const wallCols = [0xf2ece0, 0xe8d5b8, 0xd9c2a3, 0xc97b58, 0xd8e2e8, 0xe5d3b3, 0xe8dfd1, 0xdde5dc];
+  const trimCols = [0x8b4532, 0x2f4f7a, 0x4b5563, 0x1b6b4a, 0x6d4c3d];
+  const matCache = new Map();
+  const cachedMat = (hex, opts = {}) => {
+    const key = `${hex}_${opts.roughness ?? 0.8}_${opts.metalness ?? 0.1}_${opts.emissive ?? 0}`;
+    if (!matCache.has(key)) matCache.set(key, makeMat(hex, opts));
+    return matCache.get(key);
+  };
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const addDetailBox = (sx, sy, sz, mat, x, y, z) => {
+    const m = makeMesh(unitBoxGeo, mat, x, y, z, false, 'detail');
+    m.scale.set(sx, sy, sz);
+    m.updateMatrix();
+    scene.add(m);
+  };
   const tankMat = makeMat(0x181c22, { roughness: 0.5 });
+  const blueTankMat = makeMat(0x1b4e8a, { roughness: 0.45 });
   const gateMat = makeMat(0x2a2f38, { metalness: 0.65, roughness: 0.35 });
   const shutterMat = makeMat(0x7a8492, { metalness: 0.55, roughness: 0.45 });
-
   const brickMat = makeMat(0x9e4c36, { roughness: 0.92 });
   const woodMat = makeMat(0x6e472b, { roughness: 0.85 });
+  const acUnitMat = makeMat(0xe5e7eb, { roughness: 0.42, metalness: 0.15 });
+  const grillMat = makeMat(0x334155, { metalness: 0.6, roughness: 0.4 });
+  const lawnMat = makeMat(0x4b7d39, { roughness: 0.95 });
+  const porchSconceMat = makeMat(0xffe094, { emissive: 0xffb347, emissiveIntensity: 0.45 });
 
   const buildIndianBuilding = (x, z, w, d, h, idx, styleHint = 'auto') => {
-    const col = wallCols[idx % wallCols.length];
-    const trim = trimCols[idx % trimCols.length];
-    const isCommercial = styleHint === 'commercial' || (styleHint === 'auto' && (idx % 3 === 0 || (Math.abs(x) < 60 && Math.abs(z) < 60)));
+    const absIdx = Math.abs(idx);
+    const col = wallCols[absIdx % wallCols.length];
+    const trim = trimCols[absIdx % trimCols.length];
+    const isCommercial = styleHint === 'commercial' || (styleHint === 'auto' && (absIdx % 3 === 0 || (Math.abs(x) < 60 && Math.abs(z) < 60)));
     const isKothi = styleHint === 'kothi';
     const isSmallHouse = !isCommercial && !isKothi && h < 7.2;
 
     box(x, z, w, d, h, col);
 
-    // Rooftop terrace parapet wall + Indian overhead water tank + staircase mumty on duplex/kothi
+    // Granite/brick ground plinth dado & rooftop terrace parapet + overhead water tank
+    addDetailBox(w + 0.14, 0.72, d + 0.14, isSmallHouse ? brickMat : cachedMat(0x7b756b), x, 0.36, z);
+    addDetailBox(w + 0.3, 0.55, d + 0.3, cachedMat(trim), x, h + 0.25, z);
     scene.add(
-      makeMesh(new THREE.BoxGeometry(w + 0.3, 0.55, d + 0.3), makeMat(trim), x, h + 0.25, z, false, 'detail'),
-      makeMesh(new THREE.CylinderGeometry(0.65, 0.65, 1.35, 8), tankMat, x - w * 0.22, h + 1.0, z - d * 0.22, false, 'detail')
+      makeMesh(
+        new THREE.CylinderGeometry(0.65, 0.65, 1.35, 8),
+        absIdx % 2 ? blueTankMat : tankMat,
+        x - w * 0.22,
+        h + 1.0,
+        z - d * 0.22,
+        false,
+        'detail'
+      )
     );
+
     if (!isCommercial && !isSmallHouse) {
       // Terrace staircase room (mumty) on middle-class 2-3 story houses & large kothis
-      scene.add(
-        makeMesh(new THREE.BoxGeometry(w * 0.3, 2.2, d * 0.3), makeMat(col), x + w * 0.22, h + 1.1, z - d * 0.2, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(w * 0.34, 0.22, d * 0.34), makeMat(trim), x + w * 0.22, h + 2.25, z - d * 0.2, false, 'detail')
-      );
+      addDetailBox(w * 0.3, 2.2, d * 0.3, cachedMat(col), x + w * 0.22, h + 1.1, z - d * 0.2);
+      addDetailBox(w * 0.36, 0.22, d * 0.36, cachedMat(trim), x + w * 0.22, h + 2.25, z - d * 0.2);
     }
 
-    // Windows + Chajja sunshades / Grilles + Balconies per floor (detail tier)
+    // Windows + Chajja sunshades / Safety Grilles / Balconies / Split AC condensers per floor
     const floors = Math.max(1, Math.floor(h / 3.8));
     for (let s = 0; s < floors; s++) {
       const fy = 2.4 + s * 3.7;
       if (s === 0 && isCommercial) {
-        scene.add(
-          makeMesh(new THREE.BoxGeometry(w * 0.72, 2.2, d + 0.14), shutterMat, x, 1.3, z, false, 'detail'),
-          makeMesh(new THREE.BoxGeometry(w * 0.85, 0.65, d + 0.2), makeMat(trim), x, 2.85, z, false, 'detail')
-        );
+        addDetailBox(w * 0.72, 2.2, d + 0.14, shutterMat, x, 1.3, z);
+        addDetailBox(w * 0.85, 0.65, d + 0.2, cachedMat(trim), x, 2.85, z);
       } else {
-        scene.add(
-          makeMesh(new THREE.BoxGeometry(w + 0.12, 1.0, d + 0.12), windowMat, x, fy, z, false, 'detail'),
-          makeMesh(new THREE.BoxGeometry(w + 0.52, 0.16, d + 0.52), makeMat(0xd6d2c8), x, fy + 0.65, z, false, 'detail')
-        );
+        addDetailBox(w + 0.12, 1.0, d + 0.12, windowMat, x, fy, z);
+        addDetailBox(w + 0.52, 0.16, d + 0.52, cachedMat(0xd6d2c8), x, fy + 0.65, z);
+        // Window horizontal safety grille bar + split AC condenser on upper floors
+        if (!isCommercial && w >= 7) {
+          addDetailBox(w * 0.45, 0.08, 0.08, grillMat, x, fy, z + d / 2 + 0.08);
+        }
         if (s > 0 && w >= 8) {
-          // Projecting concrete/grill balcony
-          scene.add(
-            makeMesh(new THREE.BoxGeometry(w * 0.58, 0.72, 0.95), makeMat(0xc8c2b6), x, fy - 0.52, z + d / 2 + 0.45, false, 'detail'),
-            makeMesh(new THREE.BoxGeometry(w * 0.58, 0.1, 0.95), makeMat(trim), x, fy - 0.15, z + d / 2 + 0.45, false, 'detail')
-          );
+          addDetailBox(w * 0.58, 0.72, 0.95, isKothi ? cachedMat(0xcbd5e1) : cachedMat(0xc8c2b6), x, fy - 0.52, z + d / 2 + 0.45);
+          addDetailBox(w * 0.58, 0.1, 0.95, isKothi ? grillMat : cachedMat(trim), x, fy - 0.15, z + d / 2 + 0.45);
+          if (!isSmallHouse && s === 1) {
+            addDetailBox(0.85, 0.56, 0.34, acUnitMat, x + w * 0.34, fy - 0.4, z + d / 2 + 0.18);
+          }
         }
       }
     }
 
-    // House Archetype Front Details (clamped clear of roads when styleHint === 'auto')
+    // House Archetype Front Entrances, Porticos, Gardens & Iron Compound Gates
     if (isKothi) {
-      // Large Independent House / Haryana Kothi: front car parking portico, stone cladding, wide boundary wall & pillar gate
+      addDetailBox(w * 0.45, 0.3, 4.4, cachedMat(0xe2ddd2), x - w * 0.22, 3.4, z + d / 2 + 2.2);
       scene.add(
-        makeMesh(new THREE.BoxGeometry(w * 0.45, 0.3, 4.4), makeMat(0xe2ddd2), x - w * 0.22, 3.4, z + d / 2 + 2.2, false, 'detail'),
-        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), makeMat(0xd6d2c8), x - w * 0.4, 1.7, z + d / 2 + 4.0, false, 'detail'),
-        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), makeMat(0xd6d2c8), x - w * 0.04, 1.7, z + d / 2 + 4.0, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(w * 0.3, h * 0.85, 0.14), makeMat(0x8d5b3c), x + w * 0.25, h * 0.45, z + d / 2 + 0.06, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(w + 3.6, 1.35, 0.28), makeMat(0xe5dfd4), x - w * 0.15, 0.68, z + d / 2 + 4.8, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(3.4, 1.45, 0.2), gateMat, x + w * 0.35, 0.72, z + d / 2 + 4.8, false, 'detail')
+        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), cachedMat(0xd6d2c8), x - w * 0.4, 1.7, z + d / 2 + 4.0, false, 'detail'),
+        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), cachedMat(0xd6d2c8), x - w * 0.04, 1.7, z + d / 2 + 4.0, false, 'detail')
       );
+      addDetailBox(w * 0.3, h * 0.85, 0.14, cachedMat(0x8d5b3c), x + w * 0.25, h * 0.45, z + d / 2 + 0.06);
+      // Small front green lawn strip inside compound + illuminated gate pillars
+      addDetailBox(w * 0.46, 0.1, 3.4, lawnMat, x + w * 0.22, 0.05, z + d / 2 + 2.6);
+      addDetailBox(w + 3.6, 1.35, 0.28, cachedMat(0xe5dfd4), x - w * 0.15, 0.68, z + d / 2 + 4.8);
+      addDetailBox(3.4, 1.45, 0.2, gateMat, x + w * 0.35, 0.72, z + d / 2 + 4.8);
+      addDetailBox(0.32, 0.32, 0.32, porchSconceMat, x + w * 0.14, 1.65, z + d / 2 + 4.8);
+      addDetailBox(0.32, 0.32, 0.32, porchSconceMat, x + w * 0.56, 1.65, z + d / 2 + 4.8);
     } else if (!isCommercial) {
-      // Small or Middle-Class House: brick courtyard pad + boundary wall + iron gate
+      // Teak main front entrance door + warm porch lamp + compound wall & iron gate
+      addDetailBox(1.3, 2.25, 0.12, woodMat, x + w * 0.18, 1.18, z + d / 2 + 0.06);
+      addDetailBox(0.24, 0.24, 0.18, porchSconceMat, x + w * 0.18, 2.45, z + d / 2 + 0.12);
       if (isSmallHouse) {
-        scene.add(
-          makeMesh(new THREE.BoxGeometry(w + 0.4, 0.12, 1.6), brickMat, x, 0.06, z + d / 2 + 0.8, false, 'detail')
-        );
+        addDetailBox(w + 0.4, 0.14, 1.7, brickMat, x, 0.07, z + d / 2 + 0.85);
       }
-      scene.add(
-        makeMesh(new THREE.BoxGeometry(w + 1.2, 1.1, 0.25), makeMat(0xd8cfc0), x - w * 0.2, 0.55, z + d / 2 + 1.1, false, 'detail'),
-        makeMesh(new THREE.BoxGeometry(2.0, 1.25, 0.18), gateMat, x + w * 0.3, 0.62, z + d / 2 + 1.1, false, 'detail')
-      );
+      addDetailBox(w + 1.2, 1.1, 0.25, cachedMat(0xd8cfc0), x - w * 0.2, 0.55, z + d / 2 + 1.1);
+      addDetailBox(2.0, 1.25, 0.18, gateMat, x + w * 0.3, 0.62, z + d / 2 + 1.1);
     }
   };
 
   const buildHaryanaVillageHouse = (vx, vz, idx) => {
     const col = idx % 2 ? 0xd4b483 : 0xe5d3b3;
     box(vx, vz, 9, 8, 4.0, col);
+    addDetailBox(9.4, 0.42, 8.4, brickMat, vx, 4.2, vz);
+    // Shaded rural veranda (chabutra platform + sloped terracotta awning + 3 timber pillars + charpai)
+    addDetailBox(8.8, 0.22, 3.0, brickMat, vx, 0.11, vz + 5.5);
+    addDetailBox(9.0, 0.18, 3.2, cachedMat(0x8a3b2c), vx, 3.1, vz + 5.5);
+    addDetailBox(1.9, 0.38, 0.95, cachedMat(0xc29b61), vx - 2.0, 0.41, vz + 5.6);
+    // Terracotta water matka stand + traditional courtyard entrance wall
+    addDetailBox(10.4, 0.95, 0.25, brickMat, vx, 0.48, vz + 7.6);
+    addDetailBox(1.3, 1.8, 0.14, woodMat, vx + 1.4, 1.1, vz + 4.05);
     scene.add(
-      // Red brick parapet & rural courtyard boundary wall
-      makeMesh(new THREE.BoxGeometry(9.4, 0.42, 8.4), brickMat, vx, 4.2, vz, false, 'detail'),
-      // Shaded rural veranda (chabutra platform + sloped terracotta awning + 3 wooden/brick pillars)
-      makeMesh(new THREE.BoxGeometry(8.8, 0.22, 3.0), brickMat, vx, 0.11, vz + 5.5, false, 'detail'),
-      makeMesh(new THREE.BoxGeometry(9.0, 0.18, 3.2), makeMat(0x8a3b2c), vx, 3.1, vz + 5.5, false, 'detail'),
       makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx - 3.6, 1.65, vz + 6.7, false, 'detail'),
       makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx, 1.65, vz + 6.7, false, 'detail'),
       makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx + 3.6, 1.65, vz + 6.7, false, 'detail'),
-      // Traditional outdoor woven charpai bench + brick courtyard wall
-      makeMesh(new THREE.BoxGeometry(1.9, 0.38, 0.95), makeMat(0xc29b61), vx - 2.0, 0.41, vz + 5.6, false, 'detail'),
-      makeMesh(new THREE.BoxGeometry(10.4, 0.95, 0.25), brickMat, vx, 0.48, vz + 7.6, false, 'detail')
+      makeMesh(new THREE.SphereGeometry(0.32, 8, 6), brickMat, vx + 3.1, 0.65, vz + 5.5, false, 'detail')
     );
   };
 
@@ -638,14 +669,14 @@ export function buildEnvironment(scene, collisionSystem) {
     );
   };
 
-  // North-West Haryana Plains (Babarpur & Karnal Highway fields, clear of x=-120 & z=-275 & x=-425)
+  // North-West Haryana Plains (Babarpur & Karnal Highway fields, clear of x=-120, z=-275, z=-440 & x=-425)
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
       const fx = -485 + col * 84;
       const fz = -435 + row * 68;
       if (Math.abs(fx - -120) < 42) continue;
       if (Math.abs(fx - -425) < 40) continue;
-      if (Math.abs(fz - -275) < 34) continue;
+      if (Math.abs(fz - -275) < 34 || Math.abs(fz - -440) < 34) continue;
       if (Math.hypot(fx - -320, fz - -235) < 58) continue;
       addFieldPlot(fx, fz, 60, 48, fieldColors[(row * 3 + col) % fieldColors.length]);
     }
@@ -795,6 +826,41 @@ export function buildEnvironment(scene, collisionSystem) {
   }
   scene.add(poleInst, bulbInst);
 
+  // Batched Indian Residential Electric Poles & Overhead Wires (Model Town East & Sector 11-12 roadside strips)
+  const utilityPoles = [];
+  const wireSpans = [];
+  for (let px = 315; px <= 495; px += 45) {
+    utilityPoles.push([px, -82]);
+    if (px < 495) wireSpans.push([(px + px + 45) * 0.5, -82, 45]);
+  }
+  for (let px = 60; px <= 240; px += 45) {
+    if (Math.abs(px - 132) < 18) continue; // Keep clear of North-East ROB
+    utilityPoles.push([px, -267]);
+    if (px < 240 && Math.abs(px + 22 - 132) >= 24) wireSpans.push([px + 22.5, -267, 45]);
+  }
+  const utilPoleInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 7.6, 0.22), makeMat(0x9ca3af), utilityPoles.length);
+  const utilArmInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.14, 0.18), makeMat(0x475569), utilityPoles.length);
+  const utilWireInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 0.04), makeMat(0x1f2937), wireSpans.length * 2);
+  utilityPoles.forEach(([ux, uz], idx) => {
+    dm.position.set(ux, 3.8, uz);
+    dm.rotation.set(0, 0, 0);
+    dm.scale.set(1, 1, 1);
+    dm.updateMatrix();
+    utilPoleInst.setMatrixAt(idx, dm.matrix);
+    dm.position.set(ux, 7.2, uz);
+    dm.updateMatrix();
+    utilArmInst.setMatrixAt(idx, dm.matrix);
+  });
+  wireSpans.forEach(([wx, wz, wl], idx) => {
+    [-0.36, 0.36].forEach((offZ, k) => {
+      dm.position.set(wx, 7.12, wz + offZ);
+      dm.scale.set(wl, 1, 1);
+      dm.updateMatrix();
+      utilWireInst.setMatrixAt(idx * 2 + k, dm.matrix);
+    });
+  });
+  scene.add(utilPoleInst, utilArmInst, utilWireInst);
+
   // Hindi Highway, Station & New Landmark Direction Boards
   const signGeo = new THREE.PlaneGeometry(6.5, 1.6);
   const signPostGeo = new THREE.CylinderGeometry(0.1, 0.1, 5, 5);
@@ -838,6 +904,8 @@ export function buildEnvironment(scene, collisionSystem) {
   addSign('UNITY ONE MORE · PVR →', 485, 10, -Math.PI / 2, '#2a2220', '#ffd070');
   addSign('ताऊ देवी लाल पार्क ↑', 368, -172, 0, '#1b6b4a', '#fff');
   addSign('SEWAH BUS STAND', 120, 450, 0, '#1f4e8c', '#fff');
+  addSign('Panipat e-Bus Depot →', 202, 7, -Math.PI / 2, '#2e7d32', '#fff');
+  addSign('करनाल टोल प्लाज़ा · NH-44 ↑', -112, -295, 0, '#1756b0', '#fff');
 
   // Collectible Blue Orbs
   const orbMat = makeMat(0x66e0ff, { emissive: 0x33bbff, emissiveIntensity: 1.2 });

@@ -20,6 +20,11 @@ import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
 import { createSignTexture } from '@/utils/proceduralTextures';
 import { createPersonRig, NPCManager } from '@/game/npcs/NPCManager';
 import { buildExpandedLandmarks } from '@/game/world/landmarks/ExpandedLandmarksBuilder';
+import { createKarnalTollPlaza, getTollFeeForVehicle, KARNAL_TOLL_POS } from '@/game/world/landmarks/TollPlazaBuilder';
+import { buildCityDistrictAndAirport } from '@/game/world/buildings/CityDistrictBuilder';
+import { TrafficManager } from '@/game/traffic/TrafficManager';
+import { TrafficSignals } from '@/game/traffic/TrafficSignals';
+import { ChallanSystem } from '@/game/systems/ChallanSystem';
 import { buildEnvironment, isBlockedForVegetation, isPointOnPanipatRoad } from '@/game/world/environment/EnvironmentBuilder';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import * as THREE from 'three';
@@ -640,5 +645,141 @@ describe('Game Core Systems', () => {
       if (o.isPointLight) sceneLights++;
     });
     expect(sceneLights).toBeLessThanOrEqual(2);
+  });
+
+  it('implements Panipat e-Bus Depot separate from SEWAH BUS STAND with green eBUS fleet', () => {
+    const busPoi = MAP_POIS.find((p) => p.id === 'bus_stand');
+    const sewahPoi = MAP_POIS.find((p) => p.id === 'sewah_bus');
+    expect(busPoi?.name).toBe('Panipat e-Bus Depot');
+    expect(sewahPoi?.name).toBe('SEWAH BUS STAND');
+    expect(getDistrictName(219, -22)).toBe('Panipat e-Bus Depot');
+    expect(getDistrictName(120, 492)).toBe('SEWAH BUS STAND');
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const is = new InteractionSystem();
+    const nm = new NPCManager(scene);
+    const vm = new VehicleManager(scene);
+    const audio = new AudioSystem();
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const ebus = createCarMesh('ebus', 207, -26, 0);
+    expect(ebus.userData.T.label).toBe('Panipat e-Bus');
+    expect(tm.buses.some((b) => b.c.userData.type === 'ebus')).toBe(true);
+    expect(tm.buses.some((b) => b.isSewah)).toBe(true);
+
+    const noop = () => { };
+    buildCityDistrictAndAirport(scene, cs, is, nm, new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial(), {
+      addSeat: noop,
+      openWorkshop: noop,
+      openShowroom: noop,
+      openPlaneShop: noop,
+      openHospital: noop,
+      openBank: noop,
+      openShop: noop,
+    });
+    expect(is.spots.some((s) => s.label.includes('Panipat e-Bus'))).toBe(true);
+  });
+
+  it('enforces authentic traffic challans without false positives and integrates fine payments', () => {
+    const scene = new THREE.Scene();
+    const nm = new NPCManager(scene);
+    const audio = new AudioSystem();
+    const signals = new TrafficSignals(scene);
+    const challan = new ChallanSystem({ scene, npcManager: nm, audioSystem: audio });
+    const player = createInitialPlayerState();
+    player.money = 3500;
+    const car = createCarMesh('sedan', 0, 20, 0);
+
+    // Force EW=Red, NS=Red setup via EW phase index 2 ('R','G') while driving Eastbound along EW
+    signals.phaseIndex = 2; // EW='R', NS='G'
+    car.position.set(-15, 0, 46.5);
+    car.userData.h = Math.PI / 2;
+    car.userData.v = 10;
+    challan.update(0.1, { player, drivingCar: car, trafficSignals: signals }); // primes prev outside state
+    car.position.set(0, 0, 46.5); // crosses stop line into (0,44) box on Red
+    challan.update(0.1, { player, drivingCar: car, trafficSignals: signals });
+    expect(player.challans.length).toBe(1);
+    expect(player.challans[0].violation).toBe('Red Light Jump');
+    expect(player.challans[0].fine).toBe(1000);
+    expect(player.challans[0].status).toBe('Unpaid');
+
+    // No false challans when cruising elevated on flyover (y = 6.4m)
+    car.position.set(88, 6.4, 44);
+    car.userData.v = 20;
+    challan.cooldowns.redLight = 0;
+    challan.update(2.0, { player, drivingCar: car, trafficSignals: signals });
+    expect(player.challans.length).toBe(1);
+
+    // Sustaining wrong-side Eastbound in North lane of divided Barsat Rd (z = -4.0) -> Challan
+    car.position.set(350, 0, -4.0);
+    car.userData.h = Math.PI / 2;
+    car.userData.v = 10;
+    challan.update(1.0, { player, drivingCar: car, trafficSignals: signals });
+    challan.update(1.0, { player, drivingCar: car, trafficSignals: signals });
+    expect(player.challans.length).toBe(2);
+    expect(player.challans[0].violation).toBe('Wrong-Side Driving');
+
+    // Correct LHT South lane Eastbound mid-block (x = 385, z = +4.0, clear of signal box) triggers zero challan
+    challan.cooldowns.wrongSide = 0;
+    car.position.set(385, 0, 4.0);
+    challan.update(2.0, { player, drivingCar: car, trafficSignals: signals });
+    expect(player.challans.length).toBe(2);
+
+    // Economy fine payment marks Paid & deducts player.money
+    const payOne = challan.payChallan(player, player.challans[0].id);
+    expect(payOne.ok).toBe(true);
+    expect(player.money).toBe(2700);
+    expect(player.challans[0].status).toBe('Paid');
+  });
+
+  it('places functional Karnal Road Toll Plaza on NH-44 with closed-barrier blocking, fee payment & open pass', () => {
+    const tollPoi = MAP_POIS.find((p) => p.id === 'karnal_toll');
+    expect(tollPoi).toBeDefined();
+    expect(tollPoi.x).toBe(KARNAL_TOLL_POS.x);
+    expect(tollPoi.z).toBe(KARNAL_TOLL_POS.z);
+    expect(getDistrictName(-120, -355)).toBe('Karnal Road Toll Plaza · NH-44');
+
+    // Extended Karnal Rd (-120, -420), NW Loop (-280, -440), and toll apron (-120, -355) block tree spawns
+    expect(isBlockedForVegetation(-120, -420)).toBe(true);
+    expect(isBlockedForVegetation(-280, -440)).toBe(true);
+    expect(isBlockedForVegetation(-120, -355)).toBe(true);
+    expect(isPointOnPanipatRoad(-120, -410, 0)).toBe(true);
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const toll = createKarnalTollPlaza({ scene, collisionSystem: cs, npcManager: nm });
+    expect(toll.lanes.length).toBe(4);
+
+    // Closed barrier physically blocks ground cars driving into z = -355 on Lane 2 (x = -123)
+    const car = createCarMesh('sedan', -123, -355.1, Math.PI);
+    expect(cs.resolveVehicle(car)).toBe(true);
+
+    // Fee checks: ₹40 cars, ₹80 heavy trucks/buses, ₹0 bikes
+    expect(getTollFeeForVehicle({ category: 'car', type: 'sedan' })).toBe(40);
+    expect(getTollFeeForVehicle({ category: 'truck', type: 'truck' })).toBe(80);
+    expect(getTollFeeForVehicle({ category: 'bike', type: 'sportbike' })).toBe(0);
+
+    // Approaching booth shows payment prompt; paying ₹40 opens barrier and disables collider
+    car.position.set(-123, 0, -349);
+    car.x = -123;
+    car.y = 0;
+    car.z = -349;
+    const prompt = toll.getPromptForDriver(car);
+    expect(prompt.canPay).toBe(true);
+    expect(prompt.fee).toBe(40);
+
+    const player = createInitialPlayerState();
+    player.money = 500;
+    const audio = new AudioSystem();
+    const paid = toll.tryPayToll(car, player, () => {}, audio);
+    expect(paid).toBe(true);
+    expect(player.money).toBe(460);
+
+    // Simulate barrier opening frames & verify vehicle clears z=-355 unblocked
+    for (let i = 0; i < 20; i++) toll.update(0.1, { drivingCar: car });
+    expect(toll.lanes[1].col.h).toBe(-1);
+    car.position.set(-123, 0, -355);
+    expect(cs.resolveVehicle(car)).toBe(false);
   });
 });

@@ -43,7 +43,7 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
     for (let col = 0; col < 4; col++) {
       const fx = -460 + col * 78;
       const fz = -430 + row * 68;
-      if (Math.abs(fx - -120) < 42 || Math.hypot(fx - -320, fz - -235) < 55) continue;
+      if (Math.abs(fx - -120) < 42 || Math.abs(fz - -440) < 34 || Math.hypot(fx - -320, fz - -235) < 55) continue;
       ctx.fillRect(X(fx - 32), Z(fz - 26), 64 * scale, 52 * scale);
     }
   }
@@ -176,23 +176,27 @@ export function drawPanipatBaseMap(ctx, X, Z, scale, mmItems) {
   ctx.lineTo(X(0), Z(460));
   ctx.moveTo(X(-53), Z(460));
   ctx.lineTo(X(360), Z(460));
-  // North & West Haryana Plains Rural Closed Loop
+  // North & West Haryana Plains Rural Closed Loop (extended north for Karnal Road Toll Plaza)
   ctx.moveTo(X(-120), Z(-132));
-  ctx.lineTo(X(-120), Z(-275));
+  ctx.lineTo(X(-120), Z(-440));
+  ctx.moveTo(X(-425), Z(-440));
+  ctx.lineTo(X(-120), Z(-440));
   ctx.moveTo(X(-425), Z(-275));
   ctx.lineTo(X(0), Z(-275));
-  ctx.moveTo(X(-425), Z(-275));
+  ctx.moveTo(X(-425), Z(-440));
   ctx.lineTo(X(-425), Z(44));
   ctx.lineTo(X(-300), Z(44));
   ctx.moveTo(X(-330), Z(44));
   ctx.lineTo(X(-330), Z(132));
   ctx.stroke();
 
-  // Sewah Bus Stand apron & Unity One More footprint
+  // Sewah Bus Stand apron, Unity One More footprint & Karnal Road Toll Plaza apron
   ctx.fillStyle = '#475569';
   ctx.fillRect(X(76), Z(466), 88 * scale, 48 * scale);
   ctx.fillStyle = '#3b2f3d';
   ctx.fillRect(X(534), Z(-32), 56 * scale, 64 * scale);
+  ctx.fillStyle = '#1756b0';
+  ctx.fillRect(X(-134), Z(-362), 28 * scale, 14 * scale);
 
   // Bridges
   ctx.fillStyle = '#b4bcc8';

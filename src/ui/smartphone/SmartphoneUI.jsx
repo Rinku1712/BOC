@@ -9,6 +9,7 @@ import {
   Settings,
   Landmark,
   Target,
+  ShieldAlert,
   ChevronLeft,
   X,
   Wifi,
@@ -29,6 +30,7 @@ const APPS = [
   { id: 'camera', label: 'Camera', icon: Camera, color: '#f97316' },
   { id: 'gallery', label: 'Gallery', icon: ImageIcon, color: '#ec4899' },
   { id: 'bank', label: 'Bank', icon: Landmark, color: '#10b981' },
+  { id: 'challans', label: 'Challans', icon: ShieldAlert, color: '#ef4444' },
   { id: 'missions', label: 'Missions', icon: Target, color: '#e5a93c' },
   { id: 'settings', label: 'Settings', icon: Settings, color: '#64748b' },
 ];
@@ -68,6 +70,12 @@ export function SmartphoneUI() {
                     {app.id === 'messages' && unreadMsgs > 0 && (
                       <span className="btc-phone-badge">{unreadMsgs}</span>
                     )}
+                    {app.id === 'challans' &&
+                      (P.challans || []).filter((c) => c.status === 'Unpaid').length > 0 && (
+                        <span className="btc-phone-badge">
+                          {(P.challans || []).filter((c) => c.status === 'Unpaid').length}
+                        </span>
+                      )}
                   </span>
                   <span className="btc-phone-app-label">{app.label}</span>
                 </button>
@@ -278,13 +286,66 @@ export function SmartphoneUI() {
           </div>
           <div className="btc-phone-section-title">RECENT ACTIVITY</div>
           {(P.bankLog || []).slice(0, 8).map((entry) => (
-            <div key={entry.id} className="btc-phone-row">
+            <div key={entry.id || `${entry.label}_${entry.time}`} className="btc-phone-row">
               <span>{entry.label}</span>
               <span className={entry.amount >= 0 ? 'btc-ok' : 'btc-bad'}>
                 {entry.amount >= 0 ? '+' : ''}₹{entry.amount}
               </span>
             </div>
           ))}
+        </div>
+      );
+    }
+
+    if (activeApp === 'challans') {
+      const list = P.challans || [];
+      const unpaid = list.filter((c) => c.status === 'Unpaid');
+      const totalDue = unpaid.reduce((sum, c) => sum + c.fine, 0);
+      return (
+        <div className="btc-phone-list">
+          <div className="btc-phone-card">
+            <div className="btc-phone-row">
+              <span>Pending Fines ({unpaid.length})</span>
+              <strong className={totalDue > 0 ? 'btc-bad' : 'btc-ok'}>₹{totalDue.toLocaleString('en-IN')}</strong>
+            </div>
+            {unpaid.length > 0 && (
+              <button
+                type="button"
+                className="btc-phone-action"
+                style={{ marginTop: 6, width: '100%' }}
+                onClick={() => gameManager.payAllChallans()}
+              >
+                Pay All Fines (₹{totalDue.toLocaleString('en-IN')})
+              </button>
+            )}
+          </div>
+          {list.length === 0 ? (
+            <div className="btc-phone-empty">Clean driving record · Zero challans</div>
+          ) : (
+            list.map((c) => (
+              <div key={c.id} className="btc-phone-card btc-challan-card">
+                <div className="btc-phone-row">
+                  <strong>{c.violation}</strong>
+                  <span className={c.status === 'Paid' ? 'btc-ok' : 'btc-bad'}>{c.status}</span>
+                </div>
+                <div className="btc-phone-sub">
+                  {c.location} · {c.gameTime}
+                </div>
+                <div className="btc-phone-row" style={{ marginTop: 4 }}>
+                  <span className="btc-mono">₹{c.fine.toLocaleString('en-IN')}</span>
+                  {c.status === 'Unpaid' && (
+                    <button
+                      type="button"
+                      className="btc-phone-action"
+                      onClick={() => gameManager.payChallan(c.id)}
+                    >
+                      Pay
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       );
     }

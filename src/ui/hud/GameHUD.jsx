@@ -202,6 +202,25 @@ export function GameHUD() {
             </div>
           )}
 
+          {/* Traffic Police e-Challan Notification */}
+          {state.challanNotice && (
+            <div className="btc-challan-notice" role="status">
+              <div className="btc-challan-header">
+                <ShieldAlert size={15} />
+                <span>TRAFFIC CHALLAN</span>
+                <span className="btc-challan-status">{state.challanNotice.status}</span>
+              </div>
+              <div className="btc-challan-body">
+                <div>Violation: <strong>{state.challanNotice.violation}</strong></div>
+                <div>Location: {state.challanNotice.location}</div>
+                <div>
+                  Fine: <strong>₹{state.challanNotice.fine.toLocaleString('en-IN')}</strong> ·{' '}
+                  <span className="btc-mono">{state.challanNotice.gameTime}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Bottom-Left: Minimap + Subtle Key Hints */}
           {minimapMode !== 'hidden' && (
             <div className="btc-hud-bl">

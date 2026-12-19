@@ -1915,6 +1915,57 @@ body,
   color: #fecaca;
 }
 
+/* =========================================
+   TRAFFIC CHALLAN NOTIFICATION
+========================================= */
+.btc-challan-notice {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 280px;
+  max-width: 360px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(16, 12, 18, 0.92);
+  border: 1px solid rgba(239, 68, 68, 0.72);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  color: #f8fafc;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.btc-challan-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1 'Oswald', sans-serif;
+  letter-spacing: 0.08em;
+  color: #f87171;
+  margin-bottom: 6px;
+}
+
+.btc-challan-status {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  font: 600 10px/1.2 'JetBrains Mono', monospace;
+}
+
+.btc-challan-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font: 400 12px/1.35 'Inter', sans-serif;
+  color: #cbd5e1;
+}
+
+.btc-challan-card {
+  border-left: 3px solid rgba(239, 68, 68, 0.65);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

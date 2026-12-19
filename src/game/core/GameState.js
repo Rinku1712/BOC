@@ -28,6 +28,7 @@ export function createInitialPlayerState() {
     outfit: { j: 0, p: 0, s: 0, h: 0, b: 0, a: 0 },
     owned: [],
     ownedVehicles: [],
+    challans: [],
     inv: {},
   };
 }
@@ -38,7 +39,7 @@ export function normalizePlayerState(raw) {
   merged.flags = { ...(raw?.flags || {}) };
   merged.inv = { ...(raw?.inv || {}) };
   merged.outfit = { ...base.outfit, ...(raw?.outfit || {}) };
-  ['done', 'fired', 'msgs', 'calls', 'owned', 'ownedVehicles', 'orbs', 'marks', 'bankLog'].forEach((k) => {
+  ['done', 'fired', 'msgs', 'calls', 'owned', 'ownedVehicles', 'challans', 'orbs', 'marks', 'bankLog'].forEach((k) => {
     merged[k] = Array.isArray(raw?.[k]) ? [...raw[k]] : [...base[k]];
   });
   return merged;

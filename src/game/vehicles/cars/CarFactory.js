@@ -515,9 +515,92 @@ function buildHaryanaRoadwaysBus(T, hl, bl, indL, indR, revL) {
   return g;
 }
 
+function buildElectricBus(T, pm, hl, bl, indL, indR, revL) {
+  const g = new THREE.Group();
+  const tireMat = SHARED_MATS.tire;
+  const rimMat = SHARED_MATS.rim;
+  const darkMat = SHARED_MATS.trim;
+  const glassMat = SHARED_MATS.glass;
+  const greenMat = makeMat(0x28963c, { roughness: 0.3, metalness: 0.35 });
+  const roofPodMat = makeMat(0xf1f5f9, { roughness: 0.45 });
+  const seatMat = SHARED_MATS.busSeat || (SHARED_MATS.busSeat = makeMat(0x2a4e8c));
+  const halfW = T.w * 0.5;
+  const halfL = T.l * 0.5;
+
+  // Lower & upper modern green electric bus shell (Reference Image 1)
+  g.add(
+    makeMesh(new THREE.BoxGeometry(T.w, 1.0, T.l), greenMat, 0, 0.92, 0),
+    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.14, T.l * 0.98), darkMat, 0, 0.46, 0, false),
+    makeMesh(new THREE.BoxGeometry(T.w, 0.22, T.l), greenMat, 0, 2.74, 0),
+    // White rooftop EV battery / HVAC pod
+    makeMesh(new THREE.BoxGeometry(T.w * 0.72, 0.24, T.l * 0.56), roofPodMat, 0, 2.94, 0.2, false),
+    // Gloss black seamless panoramic front & side glass surround
+    makeMesh(new THREE.BoxGeometry(T.w * 0.96, 1.4, 0.12), darkMat, 0, 2.04, halfL - 0.04, false),
+    makeMesh(new THREE.BoxGeometry(T.w * 0.88, 1.15, 0.06), glassMat, 0, 2.02, halfL + 0.03, false),
+    makeMesh(new THREE.BoxGeometry(T.w, 1.2, 0.18), darkMat, 0, 2.08, -halfL + 0.09),
+    makeMesh(new THREE.BoxGeometry(0.06, 1.08, T.l * 0.86), glassMat, -halfW + 0.02, 2.08, -0.1, false),
+    makeMesh(new THREE.BoxGeometry(0.06, 1.08, T.l * 0.76), glassMat, halfW - 0.02, 2.08, -0.55, false),
+    // Seats visible inside
+    makeMesh(new THREE.BoxGeometry(0.74, 0.5, T.l * 0.66), seatMat, -T.w * 0.28, 1.48, -0.25, false),
+    makeMesh(new THREE.BoxGeometry(0.74, 0.5, T.l * 0.62), seatMat, T.w * 0.28, 1.48, -0.45, false)
+  );
+
+  // Side "eBUS" green branding strip & LED destination header
+  const addCachedLabel = (txt, x, y, z, ry, w, h, bg, fg, px) => {
+    const key = `ebus|${txt}|${bg}|${fg}`;
+    let mat = PLATE_MAT_CACHE.get(key);
+    if (!mat) {
+      const tex = createSignTexture(txt, 384, 64, bg, fg, px);
+      mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      PLATE_MAT_CACHE.set(key, mat);
+    }
+    const m = makeMesh(new THREE.PlaneGeometry(w, h), mat, x, y, z, false);
+    m.rotation.y = ry;
+    g.add(m);
+  };
+  addCachedLabel('Panipat e-Bus · Gharaunda', 0, 2.58, halfL + 0.07, 0, 1.85, 0.28, '#10141a', '#facc15', 22);
+  addCachedLabel('eBUS · GREEN PANIPAT', -halfW - 0.02, 1.05, 0, -Math.PI / 2, 2.4, 0.34, '#28963c', '#ffffff', 24);
+  addCachedLabel('eBUS · GREEN PANIPAT', halfW + 0.02, 1.05, 0, Math.PI / 2, 2.4, 0.34, '#28963c', '#ffffff', 24);
+
+  // Functional curbside door pivot
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(halfW - 0.02, 0.5, halfL - 1.35);
+  doorPivot.add(
+    makeMesh(new THREE.BoxGeometry(0.08, 1.9, 0.94), greenMat, 0, 0.95, 0.47, false),
+    makeMesh(new THREE.BoxGeometry(0.1, 1.0, 0.72), glassMat, 0, 1.35, 0.47, false)
+  );
+  g.add(doorPivot);
+  g.userData = g.userData || {};
+  g.userData._doorPivot = doorPivot;
+
+  // Modern angular LED headlights & rear tail pods
+  [-1, 1].forEach((a) => {
+    g.add(
+      makeMesh(new THREE.BoxGeometry(0.42, 0.16, 0.08), hl, a * T.w * 0.34, 0.76, halfL + 0.03, false),
+      makeMesh(new THREE.BoxGeometry(0.12, 0.14, 0.08), a > 0 ? indR : indL, a * T.w * 0.45, 0.76, halfL + 0.03, false),
+      makeMesh(new THREE.BoxGeometry(0.36, 0.2, 0.08), bl, a * T.w * 0.34, 0.85, -halfL - 0.02, false),
+      makeMesh(new THREE.BoxGeometry(0.12, 0.12, 0.08), revL, a * T.w * 0.2, 0.85, -halfL - 0.02, false)
+    );
+  });
+
+  // Wheels + Mirrors
+  [T.l * 0.31, -T.l * 0.29].forEach((wz) => {
+    [-1, 1].forEach((s) => addWheel(g, s * (halfW - 0.05), 0.46, wz, 0.46, 0.3, tireMat, rimMat));
+  });
+  [-1, 1].forEach((s) => {
+    g.add(makeMesh(new THREE.BoxGeometry(0.14, 0.28, 0.1), darkMat, s * (halfW + 0.18), 2.1, halfL - 0.25, false));
+  });
+  addPlate(g, 0, 0.56, halfL + 0.05, 0, 'HR 06 EV 2026');
+  addPlate(g, 0, 0.56, -halfL - 0.05, Math.PI, 'HR 06 EV 2026');
+  return g;
+}
+
 function buildBus(T, pm, hl, bl, indL, indR, revL) {
   if ((T.livery || 'roadways') === 'roadways') {
     return buildHaryanaRoadwaysBus(T, hl, bl, indL, indR, revL);
+  }
+  if (T.livery === 'ebus') {
+    return buildElectricBus(T, pm, hl, bl, indL, indR, revL);
   }
   const g = new THREE.Group();
   const tireMat = SHARED_MATS.tire;

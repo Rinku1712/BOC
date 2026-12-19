@@ -91,24 +91,115 @@ export function buildCityDistrictAndAirport(scene, collisionSystem, interactionS
     fn: () => callbacks.onRefuel(),
   });
 
-  // Bus Stand
-  const busFloor = makeMesh(new THREE.PlaneGeometry(36, 30), makeMat(0x8a8a86, { roughness: 0.95 }), 219, 0.04, -22, false);
+  // Panipat e-Bus Depot (Second Bus Stand at 219, -22 — Reference Image 1)
+  const busFloor = makeMesh(new THREE.PlaneGeometry(38, 30), makeMat(0x6e737b, { roughness: 0.92 }), 219, 0.04, -22, false);
   busFloor.rotation.x = -PI2;
-  scene.add(busFloor, makeMesh(new THREE.BoxGeometry(34, 0.4, 28), makeMat(0x2a5aa8), 219, 6.2, -22));
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 2; j++) {
-      const x = 205 + i * 14;
-      const z = -30 + j * 16;
-      scene.add(makeMesh(new THREE.CylinderGeometry(0.25, 0.25, 6.2, 8), makeMat(0x6a6f76), x, 3.1, z));
+  scene.add(
+    busFloor,
+    // Overhanging wide depot roof with warm bronze-brown fascia & silver top trim (Reference Image 1)
+    makeMesh(new THREE.BoxGeometry(36, 0.45, 29), makeMat(0x2d323b), 219, 6.2, -22),
+    makeMesh(new THREE.BoxGeometry(0.45, 1.5, 29.2), makeMat(0x6b4428, { roughness: 0.45, metalness: 0.25 }), 200.9, 6.65, -22),
+    makeMesh(new THREE.BoxGeometry(36.2, 1.5, 0.45), makeMat(0x6b4428, { roughness: 0.45, metalness: 0.25 }), 219, 6.65, -7.4),
+    makeMesh(new THREE.BoxGeometry(36.2, 1.5, 0.45), makeMat(0x6b4428, { roughness: 0.45, metalness: 0.25 }), 219, 6.65, -36.6),
+    makeMesh(new THREE.BoxGeometry(0.55, 0.16, 29.4), makeMat(0xcbd5e1, { metalness: 0.7 }), 200.85, 7.45, -22, false),
+    makeMesh(new THREE.BoxGeometry(36.4, 0.16, 0.55), makeMat(0xcbd5e1, { metalness: 0.7 }), 219, 7.45, -7.35, false)
+  );
+  // Green circular emblem + crisp "Panipat e-Bus Depot" signage matching Reference Image 1
+  const eBusEmblemTex = createCanvasTexture(96, 96, (g, w, h) => {
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(w / 2, h / 2, 44, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#1f7a34';
+    g.lineWidth = 8;
+    g.stroke();
+    g.fillStyle = '#1f7a34';
+    g.beginPath();
+    g.arc(w / 2, h / 2, 22, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.font = '700 24px Inter, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('e', w / 2, h / 2 + 1);
+  }, 'ebus-emblem');
+  const embW = makeMesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: eBusEmblemTex, transparent: true, side: THREE.DoubleSide }), 200.6, 6.65, -31.5, false);
+  embW.rotation.y = -PI2;
+  scene.add(embW);
+  addBoard('Panipat e-Bus Depot', 200.6, 6.65, -20.5, -PI2, 18, 1.25, '#6b4428', '#ffffff');
+  addBoard('Panipat e-Bus Depot · हरियाणा राज्य परिवहन', 219, 6.65, -7.1, 0, 22, 1.25, '#6b4428', '#ffffff');
+
+  // Support columns cleanly placed between bus lanes + 4 yellow bay stripes + EV charging bollards
+  for (const x of [203.2, 217.5, 232]) {
+    for (const z of [-34, -9.5]) {
+      scene.add(makeMesh(new THREE.CylinderGeometry(0.24, 0.28, 6.2, 8), makeMat(0x525866), x, 3.1, z));
       collisionSystem.addCollider({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3, h: 60 });
     }
   }
-  addBoard('बस स्टैंड', 201.9, 7.6, -22, -PI2, 10, 2, '#1f4e8c', '#fff');
+  [207, 214, 221, 228].forEach((bx, bi) => {
+    const laneLine = makeMesh(new THREE.PlaneGeometry(0.16, 11), makeMat(0xfacc15), bx - 2.2, 0.05, -26, false);
+    laneLine.rotation.x = -PI2;
+    scene.add(
+      laneLine,
+      // Green & white EV charger pedestal at bay head
+      makeMesh(new THREE.BoxGeometry(0.55, 1.45, 0.45), makeMat(0xf8fafc), bx, 0.72, -32.2),
+      makeMesh(new THREE.BoxGeometry(0.58, 0.32, 0.48), makeMat(0x28963c), bx, 1.32, -32.2, false)
+    );
+    collisionSystem.addBox(bx, -32.2, 0.6, 0.5, 60);
+    addBoard(`BAY ${bi + 1} · eBUS`, bx, 4.4, -33.6, 0, 4.2, 0.75, '#1e4e8c', '#ffffff');
+  });
+
+  // Foreground Digital Stainless-Steel eBus Schedule Display Kiosk (Reference Image 1!)
+  const kioskTex = createCanvasTexture(220, 320, (g, w, h) => {
+    g.fillStyle = '#0c1c36';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1f7a34';
+    g.fillRect(0, 0, w, 46);
+    g.fillStyle = '#ffffff';
+    g.font = '700 20px Inter, sans-serif';
+    g.fillText('eBus · PANIPAT', 16, 30);
+    g.fillStyle = '#38bdf8';
+    g.font = '600 13px Inter, sans-serif';
+    g.fillText('Depot to Gharaunda / City', 16, 70);
+    g.fillStyle = '#e2e8f0';
+    g.font = '700 15px monospace';
+    ['10:20   01:05', '10:50   01:35', '11:20   02:05', '11:50   02:35', '01:10   03:55'].forEach((row, ri) => {
+      g.fillText(row, 22, 108 + ri * 34);
+    });
+    g.fillStyle = '#22c55e';
+    g.fillRect(16, 276, w - 32, 26);
+    g.fillStyle = '#052e16';
+    g.font = '700 14px Inter, sans-serif';
+    g.fillText('ON TIME · CLEAN EV', 34, 294);
+  }, 'ebus-kiosk');
+  scene.add(
+    makeMesh(new THREE.BoxGeometry(2.2, 0.14, 1.4), makeMat(0xcbd5e1), 201.4, 0.07, -14, false),
+    makeMesh(new THREE.BoxGeometry(0.18, 2.55, 1.1), makeMat(0x94a3b8, { metalness: 0.7, roughness: 0.25 }), 201.4, 1.35, -14),
+    makeMesh(new THREE.BoxGeometry(0.24, 2.1, 0.9), new THREE.MeshBasicMaterial({ map: kioskTex }), 201.35, 1.4, -14, false)
+  );
+  collisionSystem.addBox(201.4, -14, 1.2, 1.2, 60);
+
+  // Small Depot Waiting Terminal Wing (East edge x = 235.5, z = -22, with ticket counter, snacks & passengers)
+  addBox(236.2, -31.5, 4.5, 6, 4.2, 0xe8e0d0);
+  addBox(236.2, -12.5, 4.5, 6, 4.2, 0xe8e0d0);
+  addBoard('TICKET COUNTER', 233.8, 3.3, -31.5, -PI2, 4.6, 0.85, '#6b4428', '#fff');
+  addBoard('DEPOT TEA & SNACKS', 233.8, 3.3, -12.5, -PI2, 4.6, 0.85, '#e8741a', '#fff');
+  interactionSystem.addSpot({
+    x: 233.2,
+    z: -31.5,
+    r: 2.4,
+    label: '[E] Check Panipat e-Bus Timetable',
+    fn: () => callbacks.toast('Panipat e-Bus Depot: City Loop 4m · Gharaunda 10m · Karnal 15m'),
+  });
+  interactionSystem.addSpot({ x: 233.2, z: -12.5, r: 2.2, label: '[E] Depot Tea & Snacks', fn: callbacks.openFood });
+  npcManager.spawnRolePerson('shopkeeper', 234.5, 0, -31.5, -PI2);
+  npcManager.spawnRolePerson('shopkeeper', 234.5, 0, -12.5, -PI2);
+  npcManager.spawnRolePerson('railway', 233.5, 0, -22, -PI2);
   for (let k = 0; k < 3; k++) {
-    const bx = 210 + k * 9;
-    scene.add(makeMesh(new THREE.BoxGeometry(5, 0.5, 0.6), makeMat(0x5a3d22), bx, 0.5, -10));
-    callbacks.addSeat(bx - 1, -10, Math.PI, 0.5, '[E] Sit on bench');
-    callbacks.addSeat(bx + 1, -10, Math.PI, 0.5, '[E] Sit on bench');
+    const bx = 207 + k * 9;
+    scene.add(makeMesh(new THREE.BoxGeometry(4.5, 0.5, 0.6), makeMat(0x5a3d22), bx, 0.5, -9.2));
+    callbacks.addSeat(bx - 1, -9.2, Math.PI, 0.5, '[E] Sit on waiting bench');
+    callbacks.addSeat(bx + 1, -9.2, Math.PI, 0.5, '[E] Sit on waiting bench');
   }
 
   // Mandir (Spine Road)

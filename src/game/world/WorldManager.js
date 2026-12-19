@@ -5,6 +5,7 @@ import { buildCityDistrictAndAirport } from './buildings/CityDistrictBuilder';
 import { buildInteriors } from './interiors/InteriorsBuilder';
 import { buildExpandedLandmarks } from './landmarks/ExpandedLandmarksBuilder';
 import { buildDealerships } from './landmarks/DealershipBuilder';
+import { createKarnalTollPlaza } from './landmarks/TollPlazaBuilder';
 
 export class WorldManager {
   constructor(opts) {
@@ -70,6 +71,11 @@ export class WorldManager {
       rooms: this.interiors.rooms,
       pointLights: this.interiors.pointLights,
       callbacks,
+    });
+    this.tollPlaza = createKarnalTollPlaza({
+      scene,
+      collisionSystem,
+      npcManager,
     });
   }
 
@@ -173,7 +179,7 @@ export class WorldManager {
     }
   }
 
-  update(dt, player, toast, enableInteriorLights = true) {
+  update(dt, player, toast, enableInteriorLights = true, { drivingCar = null, tollVehicles = [] } = {}) {
     const now = performance.now();
     const t = now / 1000;
 
@@ -284,6 +290,8 @@ export class WorldManager {
       this.lastLazyCheck = now;
       this.updateLazyInteriors(player.x, player.z);
     }
+
+    this.tollPlaza?.update(dt, { drivingCar, aiVehicles: tollVehicles });
 
     this.drawCinemaScreen(false, toast, player.x, player.z);
   }

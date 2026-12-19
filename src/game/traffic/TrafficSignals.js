@@ -68,6 +68,10 @@ export class TrafficSignals {
     return PHASES[this.phaseIndex][0];
   }
 
+  getNSState() {
+    return PHASES[this.phaseIndex][1];
+  }
+
   applyLights() {
     const [ew, ns] = PHASES[this.phaseIndex];
     this.setAxis('ew', ew);

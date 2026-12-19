@@ -26,6 +26,7 @@ export class TrafficManager {
     this.ai2 = [];
     this.buses = [];
     this.flyoverCars = [];
+    this.tollCars = [];
     this.emerg = [];
     this.wantedT = 0;
     this.trafficDensity = 1;
@@ -34,6 +35,7 @@ export class TrafficManager {
     this.initAmbientTraffic();
     this.initScheduledBuses();
     this.initFlyoverTraffic();
+    this.initKarnalTollTraffic();
   }
 
   setQualityProfile({ trafficDensity = 1, vehicleCullDist = 260 } = {}) {
@@ -110,10 +112,50 @@ export class TrafficManager {
     });
   }
 
+  initKarnalTollTraffic() {
+    // Highway vehicles approaching & passing Karnal Road Toll Plaza (x=-120, z=-355)
+    // Lanes align cleanly with Toll Lane 2 (x=-123, Northbound -Z) and Toll Lane 3 (x=-117, Southbound +Z)
+    const specs = [
+      { type: 'suv', x: -123, z: -235, dir: -1, sp: 11.5 },
+      { type: 'truck', x: -123, z: -380, dir: -1, sp: 9.5 },
+      { type: 'sedan', x: -117, z: -415, dir: 1, sp: 11.0 },
+      { type: 'bus', x: -117, z: -290, dir: 1, sp: 9.0 },
+    ];
+    specs.forEach((spSpec, idx) => {
+      const car = createCarMesh(
+        spSpec.type,
+        spSpec.x,
+        spSpec.z,
+        spSpec.dir > 0 ? 0 : Math.PI,
+        CAR_PAINTS[(idx + 2) % CAR_PAINTS.length]
+      );
+      this.scene.add(car);
+      this.tollCars.push({
+        c: car,
+        x: spSpec.x,
+        z: spSpec.z,
+        dir: spSpec.dir,
+        sp: spSpec.sp,
+        v: spSpec.sp,
+        boothPause: 0,
+        active: false,
+      });
+    });
+  }
+
+  getTollActiveVehicles() {
+    return this.tollCars.filter((tc) => tc.c.visible && Math.abs(tc.z - -355) < 13).map((tc) => ({
+      active: true,
+      x: tc.x,
+      z: tc.z,
+      mesh: tc.c,
+    }));
+  }
+
   initScheduledBuses() {
-    const busNames = ['अस्पताल', 'उत्तर स्टेशन', 'पेट्रोल पंप', 'पूर्व स्टेशन'];
-    const busTypes = ['bus', 'citybus', 'privatebus', 'bus'];
-    const busColors = [0xc0392b, 0x1f6b7a, 0xeae6dc, 0xc0392b];
+    const busNames = ['अस्पताल', 'उत्तर स्टेशन', 'घरोंडा e-BUS', 'सेवाह एक्सप्रेस'];
+    const busTypes = ['ebus', 'ebus', 'ebus', 'bus'];
+    const busColors = [0x2ea043, 0x2ea043, 0x2ea043, 0xc0392b];
     busColors.forEach((c, i) => {
       const bx = 207 + i * 7;
       const bus = createCarMesh(busTypes[i], bx, -26, 0, c);
@@ -205,6 +247,7 @@ export class TrafficManager {
         ...this.ai2.filter((a) => a.c.visible).map((a) => a.c),
         ...this.buses.map((b) => b.c),
         ...this.flyoverCars.map((f) => f.c),
+        ...this.tollCars.filter((t) => t.c.visible).map((t) => t.c),
       ].find(
         (c) => Math.hypot(c.position.x - x, c.position.z - z) < 4.5 && Math.abs((c.position.y || 0) - y) < 2.4
       ) || null
@@ -219,6 +262,8 @@ export class TrafficManager {
     if (idx >= 0) this.ai2.splice(idx, 1);
     idx = this.flyoverCars.findIndex((f) => f.c === car);
     if (idx >= 0) this.flyoverCars.splice(idx, 1);
+    idx = this.tollCars.findIndex((t) => t.c === car);
+    if (idx >= 0) this.tollCars.splice(idx, 1);
     idx = this.buses.findIndex((b) => b.c === car);
     if (idx >= 0) {
       this.buses[idx].pax.forEach((p) => {
@@ -448,6 +493,29 @@ export class TrafficManager {
       f.c.visible = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2 <= cullSq;
     }
 
+    // Karnal Road highway traffic interacting with Karnal Road Toll Plaza (z=-355)
+    for (let ti = 0; ti < this.tollCars.length; ti++) {
+      const tc = this.tollCars[ti];
+      const distToll = (-355 - tc.z) * tc.dir;
+      let tgtSp = tc.sp;
+      if (distToll > 2 && distToll < 12) {
+        if (tc.boothPause === 0) tc.boothPause = 0.7;
+        if (tc.boothPause > 0) {
+          tc.boothPause = Math.max(-1, tc.boothPause - dt);
+          if (tc.boothPause <= 0) tc.boothPause = -1;
+          tgtSp = 0;
+        }
+      } else if (distToll <= -4) {
+        tc.boothPause = 0;
+      }
+      tc.v += (tgtSp - tc.v) * Math.min(1, dt * 3.2);
+      tc.z += tc.dir * tc.v * dt;
+      if (tc.z < -435) tc.z = -196;
+      if (tc.z > -196) tc.z = -435;
+      tc.c.position.set(tc.x, 0, tc.z);
+      tc.c.visible = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2 <= cullSq;
+    }
+
     // Hit checks & vehicle bumps when driving (height-aware, zero per-frame array allocations)
     if (drivingCar) {
       const u = drivingCar.userData;
@@ -500,6 +568,7 @@ export class TrafficManager {
         for (let k = 0; k < this.ai2.length; k++) bumpCar(this.ai2[k].c);
         for (let k = 0; k < this.buses.length; k++) bumpCar(this.buses[k].c);
         for (let k = 0; k < this.flyoverCars.length; k++) bumpCar(this.flyoverCars[k].c);
+        for (let k = 0; k < this.tollCars.length; k++) bumpCar(this.tollCars[k].c);
       }
     }
 
