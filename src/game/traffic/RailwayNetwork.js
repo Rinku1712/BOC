@@ -292,7 +292,10 @@ export class RailwayNetwork {
         if (nearStation) continue;
         const nx = Math.cos(p.heading);
         const nz = -Math.sin(p.heading);
-        this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 3.5, { vehicleOnly: true });
+        this.collisionSystem.addBox(p.x - nx * 4, p.z - nz * 4, 12, 12, 3.5, {
+          vehicleOnly: true,
+          railTrackGuard: true,
+        });
       }
     });
   }
@@ -470,6 +473,61 @@ export class RailwayNetwork {
     ALL_RAILWAY_STATIONS.forEach((st) => {
       this.buildSingleStation(st);
     });
+  }
+
+  /**
+   * Analytic O(1) closest-point projection across all inner & regional railway track loops.
+   * Used for drivable rail ballast physics on cars/bikes and approach warnings.
+   */
+  getNearestTrackPoint(x, z, maxDist = 2.6) {
+    let best = null;
+    let bestDistSq = maxDist * maxDist;
+    for (let ti = 0; ti < this.tracks.length; ti++) {
+      const spec = this.tracks[ti];
+      const segs = spec.segments;
+      for (let si = 0; si < segs.length; si++) {
+        const seg = segs[si];
+        let px = 0;
+        let pz = 0;
+        let heading = 0;
+        let cwDist = 0;
+        if (seg.type === 'line') {
+          const dx = seg.x1 - seg.x0;
+          const dz = seg.z1 - seg.z0;
+          const lenSq = seg.len * seg.len || 1;
+          const t = Math.max(0, Math.min(1, ((x - seg.x0) * dx + (z - seg.z0) * dz) / lenSq));
+          px = seg.x0 + dx * t;
+          pz = seg.z0 + dz * t;
+          heading = Math.atan2(dx, dz);
+          cwDist = seg.startDist + t * seg.len;
+        } else {
+          let ang = Math.atan2(z - seg.cz, x - seg.cx);
+          // Map angle continuously into [seg.a0, seg.a1]
+          while (ang < seg.a0 - Math.PI) ang += Math.PI * 2;
+          while (ang > seg.a1 + Math.PI) ang -= Math.PI * 2;
+          const clampedAng = Math.max(seg.a0, Math.min(seg.a1, ang));
+          px = seg.cx + Math.cos(clampedAng) * seg.r;
+          pz = seg.cz + Math.sin(clampedAng) * seg.r;
+          const t = (clampedAng - seg.a0) / (seg.a1 - seg.a0 || 1);
+          heading = Math.atan2(-Math.sin(clampedAng), Math.cos(clampedAng));
+          cwDist = seg.startDist + t * seg.len;
+        }
+        const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (dSq <= bestDistSq) {
+          bestDistSq = dSq;
+          best = {
+            trackIndex: ti,
+            dist: Math.sqrt(dSq),
+            x: px,
+            z: pz,
+            heading,
+            cwDist,
+            track: spec,
+          };
+        }
+      }
+    }
+    return best;
   }
 
   buildSingleStation(st) {

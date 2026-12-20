@@ -1322,10 +1322,12 @@ export class GameManager {
     this.emitSnapshot(true);
   }
 
-  startPaidBusDuty() {
+  startPaidBusDuty(selectedRoute = null) {
     const bus = this.vehicleManager?.drivingCar;
     if (bus && this.busDutySystem && !this.busDutySystem.active) {
-      const route = this.activeModal?.name === 'busDutyOffer' ? this.activeModal.payload?.route : null;
+      const route =
+        selectedRoute ||
+        (this.activeModal?.name === 'busDutyOffer' ? this.activeModal.payload?.route : null);
       this.busDutySystem.startDuty(bus, route, this.player, (m) => this.toast(m));
     }
     this.closeModal();
@@ -1512,6 +1514,7 @@ export class GameManager {
         cameraSystem: this.cameraSystem,
         audioSystem: this.audio,
         collisionSystem: this.collisionSystem,
+        railwaySystem: this.railwaySystem,
       });
     }
     if (flying) {

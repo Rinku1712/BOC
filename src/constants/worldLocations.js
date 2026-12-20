@@ -72,6 +72,7 @@ export const MAP_POIS = [
   { id: 'karnal_market', name: 'Kunjpura Market, Karnal', x: 15, z: -960, code: 'S', color: '#38bdf8', category: 'shop' },
   { id: 'karnal_dhaba', name: 'Karnal Haveli Dhaba', x: -62, z: -855, code: 'D', color: '#f59e0b', category: 'shop' },
   { id: 'gharaunda_flyover', name: 'Gharaunda Flyover Enclave', x: 368, z: -534, code: 'B', color: '#16a34a', category: 'transport' },
+  { id: 'district_court_hub', name: 'District Court & Govt Complex', x: 233, z: -660, code: 'C', color: '#f59e0b', category: 'building' },
   { id: 'samalkha_flyover', name: 'Samalkha Flyover Enclave', x: 372, z: 490, code: 'B', color: '#16a34a', category: 'transport' },
   // Sonipat City POIs
   { id: 'sonipat_entry_toll', name: 'Sonipat NH-44 Entrance Toll Plaza', x: 0, z: 690, code: '₹', color: '#b45309', category: 'transport' },
@@ -144,6 +145,7 @@ export function getDistrictName(x, z, activeRoomName = null) {
     if (x > 110) return 'Sector 12, Karnal';
     return 'Karnal City, Haryana';
   }
+  if (x >= 186 && x <= 282 && z >= -734 && z <= -586) return 'District Court & Govt Complex';
   if (z < -560) return 'Panipat–Karnal Highway · NH-44';
   if (x > 200 && x < 480 && z >= -745 && z <= -285) return 'Gharaunda Flyover Enclave';
   if (x > 200 && x < 480 && z >= 230 && z <= 730) return 'Samalkha Flyover Enclave';

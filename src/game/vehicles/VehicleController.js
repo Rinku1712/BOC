@@ -45,7 +45,7 @@ export class VehicleController {
     return '5';
   }
 
-  stepDriving(car, dt, { keys, joy, player, cameraSystem, audioSystem, collisionSystem }) {
+  stepDriving(car, dt, { keys, joy, player, cameraSystem, audioSystem, collisionSystem, railwaySystem = null }) {
     const u = car.userData;
     const T = u.T;
     let th = Math.max(
@@ -114,10 +114,28 @@ export class VehicleController {
       }
     }
 
-    // Elevated Flyover & Bridge surface tracking (never fall beneath ground surface)
+    // Elevated Flyover, Bridge & Railway Track Ballast/Sleeper surface tracking
     let pitchSlope = 0;
+    let railPitch = 0;
+    let railRoll = 0;
+    const railHit =
+      car.position.y < 1.5 && railwaySystem?.network?.getNearestTrackPoint
+        ? railwaySystem.network.getNearestTrackPoint(car.position.x, car.position.z, 2.35)
+        : null;
+    u.onRailwayTrack = !!railHit;
+    if (railHit) {
+      u._railOdom = (u._railOdom || 0) + Math.abs(u.v) * dt;
+      const spdFactor = Math.min(1, Math.abs(u.v) / 14);
+      const sleeperWave = Math.sin(u._railOdom * 5.2);
+      railPitch = sleeperWave * 0.014 * spdFactor;
+      railRoll = Math.cos(u._railOdom * 2.9) * (T.category === 'bike' ? 0.024 : 0.012) * spdFactor;
+      // Subtle gravel ballast resistance without restricting steering or braking
+      u.v -= u.v * 0.22 * dt;
+    }
+
     if (collisionSystem) {
-      const targetY = collisionSystem.getGroundY(car.position.x, car.position.z, car.position.y);
+      let targetY = collisionSystem.getGroundY(car.position.x, car.position.z, car.position.y);
+      if (railHit) targetY = Math.max(targetY, 0.14);
       car.position.y += (targetY - car.position.y) * Math.min(1, dt * 18);
       if (!Number.isFinite(car.position.y) || car.position.y < targetY - 0.05) {
         car.position.y = targetY;
@@ -131,13 +149,15 @@ export class VehicleController {
           }
         }
       }
+    } else if (railHit) {
+      car.position.y += (0.14 - car.position.y) * Math.min(1, dt * 18);
     }
 
-    // Damped spring suspension pitch & roll (soft body rock on braking, accelerating, cornering & bumps)
-    const targetSuspPitch = Math.max(-0.065, Math.min(0.065, -longAccel * 0.0022));
+    // Damped spring suspension pitch & roll (soft body rock on braking, accelerating, cornering & sleeper bumps)
+    const targetSuspPitch = Math.max(-0.065, Math.min(0.065, -longAccel * 0.0022)) + railPitch;
     const leanMax = T.category === 'bike' ? 0.28 : 0.075;
     const leanFactor = T.category === 'bike' ? 0.012 : 0.0036;
-    const targetSuspRoll = -st * Math.min(leanMax, Math.abs(u.v) * leanFactor);
+    const targetSuspRoll = -st * Math.min(leanMax, Math.abs(u.v) * leanFactor) + railRoll;
 
     const kSpring = T.category === 'bike' ? 52 : 34;
     const cDamp = T.category === 'bike' ? 11 : 8.5;

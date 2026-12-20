@@ -430,6 +430,12 @@ export class RailwaySystem {
 
       // 2) Station platform occupancy reservation, holding signal & smooth anti-tunneling docking
       if (tr._hornCd > 0) tr._hornCd -= stepDt;
+      if (tr._cruiseHornCd > 0) tr._cruiseHornCd -= stepDt;
+      if ((tr._cruiseHornCd || 0) <= 0 && tr.speed > 11 && pDistSq < 155 * 155) {
+        const pan = Math.max(-0.85, Math.min(0.85, (tr.headPos.x - player.x) / 55));
+        this.audioSystem?.playTrainHorn?.(Math.sqrt(pDistSq), pan);
+        tr._cruiseHornCd = 16;
+      }
       let dockedNow = false;
       let approachingStop = null;
       let prevApproachDist = Infinity;
@@ -464,8 +470,9 @@ export class RailwaySystem {
               dockedNow = true;
               break;
             }
-            if (distToStop > 32 && (tr._hornCd || 0) <= 0 && pDistSq < 135 * 135) {
-              this.audioSystem?.playTrainHorn?.(Math.sqrt(pDistSq));
+            if (distToStop > 32 && (tr._hornCd || 0) <= 0 && pDistSq < 150 * 150) {
+              const pan = Math.max(-0.85, Math.min(0.85, (tr.headPos.x - player.x) / 55));
+              this.audioSystem?.playTrainHorn?.(Math.sqrt(pDistSq), pan);
               tr._hornCd = 14;
             }
             if (distToStop < 110) {
@@ -546,39 +553,78 @@ export class RailwaySystem {
       if (trainNear) {
         const prev = Math.floor(cr.blinkTimer);
         cr.blinkTimer += dt * 3;
-        if (Math.floor(cr.blinkTimer) !== prev && Math.hypot(player.x - cr.x, player.z - cr.z) < 60) {
+        const pDist = Math.hypot(player.x - cr.x, player.z - cr.z);
+        if (Math.floor(cr.blinkTimer) !== prev && pDist < 75) {
           this.audioSystem.ding();
+        }
+        if (!cr._crossingHorned && pDist < 140) {
+          cr._crossingHorned = true;
+          const pan = Math.max(-0.85, Math.min(0.85, (cr.x - player.x) / 55));
+          this.audioSystem?.playTrainHorn?.(pDist, pan);
         }
       } else {
         cr.blinkTimer = 0;
+        cr._crossingHorned = false;
       }
     });
     this.barClosed = anyClosed;
 
-    // Train-player collision safety
+    // Early train approach detection for player driving/walking on railway tracks
+    const trackPt = this.network.getNearestTrackPoint?.(player.x, player.z, 4.2) || null;
+    this.playerOnTrack = !!drivingCar?.userData?.onRailwayTrack || (trackPt && trackPt.dist < 2.35 && player.y < 1.5);
+    this.approachingTrainWarning = null;
+    if (trackPt && player.y < 2.5) {
+      for (const tr of this.trains) {
+        if (tr.speed < 1.2) continue;
+        const dHead = Math.hypot(tr.headPos.x - player.x, tr.headPos.z - player.z);
+        if (dHead < 95) {
+          this.approachingTrainWarning = `${tr.name} approaching (${Math.round(dHead)}m) · Clear track!`;
+          if ((tr._hornCd || 0) <= 0) {
+            const pan = Math.max(-0.85, Math.min(0.85, (tr.headPos.x - player.x) / 55));
+            this.audioSystem?.playTrainHorn?.(dHead, pan);
+            tr._hornCd = 6.5;
+          }
+          break;
+        }
+      }
+    }
+
+    // Train-player / Train-vehicle collision safety (deflect laterally off rail without overlap or teleport)
     for (const tr of this.trains) {
       if (tr.speed < 1.5) continue;
       for (const car of tr.cars) {
         const p = car.mesh.position;
-        if (Math.hypot(player.x - p.x, player.z - p.z) < 3.4 && Math.abs(player.y - p.y) < 3.5) {
-          player.hp -= 45;
-          const pushAngle = Math.atan2(player.z - p.z, player.x - p.x);
-          player.x += Math.cos(pushAngle) * 6;
-          player.z += Math.sin(pushAngle) * 6;
+        const hitRadius = drivingCar ? 4.1 : 3.4;
+        if (Math.hypot(player.x - p.x, player.z - p.z) < hitRadius && Math.abs(player.y - p.y) < 3.5) {
+          player.hp -= drivingCar ? 20 : 45;
+          // Push perpendicular to train axis to clear the track without overlapping or disappearing
+          const trainRot = car.mesh.rotation.y || 0;
+          const perpX = Math.cos(trainRot);
+          const perpZ = -Math.sin(trainRot);
+          const sideSign = (player.x - p.x) * perpX + (player.z - p.z) * perpZ >= 0 ? 1 : -1;
+          player.x = p.x + perpX * sideSign * (drivingCar ? 5.2 : 4.5);
+          player.z = p.z + perpZ * sideSign * (drivingCar ? 5.2 : 4.5);
           this.collisionSystem.resolveEntity(player, drivingCar ? 1.8 : 0.6, !!drivingCar);
           if (drivingCar) {
             drivingCar.position.x = player.x;
             drivingCar.position.z = player.z;
-            drivingCar.userData.v = 0;
+            drivingCar.userData.v *= -0.25;
+            drivingCar.userData.cond = Math.max(15, (drivingCar.userData.cond || 100) - 10);
+            drivingCar.visible = true;
+            this.collisionSystem.resolveVehicle(drivingCar);
+            player.x = drivingCar.position.x;
+            player.z = drivingCar.position.z;
+            toast?.('Train impact! Vehicle pushed clear of active track');
+          } else {
+            toast?.('A train brushed past you. Stay clear of active tracks!');
           }
-          toast('A train brushed past you. Stay clear of active tracks!');
           if (player.hp <= 0) {
             player.hp = 100;
             player.money = Math.max(0, player.money - 200);
             player.x = -22;
             player.z = -18;
             if (drivingCar) exitCar();
-            toast('You were treated at hospital and returned home. -₹200');
+            toast?.('You were treated at hospital and returned home. -₹200');
           }
           return;
         }
@@ -649,6 +695,8 @@ export class RailwaySystem {
     return {
       stationInfo,
       crossingWarning: nearCrossing ? nearCrossing.label : null,
+      approachingTrainWarning: this.approachingTrainWarning || null,
+      onTrack: !!this.playerOnTrack,
       trainsMapPositions,
     };
   }

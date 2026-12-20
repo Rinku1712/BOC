@@ -389,7 +389,9 @@ export class NPCManager {
       ph: this.rnd() * 6,
       carry,
     });
-    // Barsat Road & Karnal–Sonipat Flyover Enclave Pedestrians (distance-culled cleanly)
+    // Barsat Road & Karnal–Sonipat Flyover Enclave + Court Pedestrians (distance-culled cleanly)
+    this.addDistrictWalker(212, -622, 260, -622);
+    this.addDistrictWalker(228, -662, 228, -604);
     this.addDistrictWalker(350, -586, 442, -586);
     this.addDistrictWalker(338, -545, 338, -460);
     this.addDistrictWalker(350, -434, 440, -434);

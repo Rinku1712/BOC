@@ -14,8 +14,8 @@ export const REGIONAL_ROAD_SEGMENTS = [
   // Karnal–Sonipat Flyover Adjacent Service Lanes & Township Connectors
   { x0: 332, z0: -740, x1: 332, z1: -275, hw: 4.8 }, // Gharaunda Flyover East Service Ave
   { x0: 462, z0: -740, x1: 462, z1: -275, hw: 4.8 }, // Gharaunda Outer Colony Blvd
-  { x0: 180, z0: -580, x1: 180, z1: -275, hw: 4.5 }, // Gharaunda West Enclave St
-  { x0: 295, z0: -740, x1: 462, z1: -740, hw: 4.8 }, // North Enclave Cross Connector
+  { x0: 180, z0: -740, x1: 180, z1: -275, hw: 4.5 }, // Gharaunda & Court West Enclave Blvd
+  { x0: 180, z0: -740, x1: 462, z1: -740, hw: 4.8 }, // North Court & Enclave Cross Connector
   { x0: 300, z0: -580, x1: 462, z1: -580, hw: 5.0 }, // Gharaunda Interchange Market Ave
   { x0: 180, z0: -440, x1: 462, z1: -440, hw: 4.8 }, // Gharaunda Flyover Underpass Blvd
   { x0: 332, z0: 175, x1: 332, z1: 720, hw: 4.8 }, // Samalkha Flyover East Service Ave
@@ -156,8 +156,8 @@ export function buildRegionalCities({
   // Karnal–Sonipat Flyover East & West Service Corridors (strictly clear of x=295 piers & rail loops)
   addRoadTo(highwayGroup, 9.6, 465, 332, -507.5); // Gharaunda East Service Ave (z=-740..-275)
   addRoadTo(highwayGroup, 9.6, 465, 462, -507.5); // Gharaunda Outer Colony Blvd (z=-740..-275)
-  addRoadTo(highwayGroup, 9.0, 305, 180, -427.5); // Gharaunda West Enclave St (z=-580..-275)
-  addRoadTo(highwayGroup, 167, 9.6, 378.5, -740); // North Enclave Cross Connector (x=295..462)
+  addRoadTo(highwayGroup, 9.0, 465, 180, -507.5); // Gharaunda & Court West Enclave Blvd (z=-740..-275)
+  addRoadTo(highwayGroup, 282, 9.6, 321, -740); // North Court & Enclave Cross Connector (x=180..462)
   addRoadTo(highwayGroup, 162, 10, 381, -580); // Gharaunda Interchange Market Ave (x=300..462)
   addRoadTo(highwayGroup, 282, 9.6, 321, -440); // Gharaunda Flyover Underpass Blvd (x=180..462)
   addRoadTo(highwayGroup, 9.6, 545, 332, 447.5); // Samalkha East Service Ave (z=175..720)
@@ -678,6 +678,100 @@ export function buildRegionalCities({
   addBoxTo(highwayGroup, 4, 0.45, 0.8, woodMat, 405, 0.25, -508, false, 'detail');
   addBoxTo(highwayGroup, 4, 0.45, 0.8, woodMat, 419, 0.25, -508, false, 'detail');
 
+  // =========================================================
+  // 4C. DISTRICT COURT PANIPAT & GOVERNMENT ADMINISTRATIVE COMPLEX (x = 188..278, z = -730..-588)
+  // =========================================================
+  const courtCream = makeMat(0xf3ece0);
+  const courtSand = makeMat(0xb96c4a);
+  const courtNavy = makeMat(0x1e3a5f);
+  const courtWallMat = makeMat(0xe5ddd0);
+
+  // Complex courtyard pavement & public parking apron (East gate parking x=246..272)
+  addBoxTo(highwayGroup, 88, 0.06, 140, makeMat(0x475569), 233, 0.03, -660, false);
+  addBoxTo(highwayGroup, 26, 0.08, 22, makeMat(0x282c34), 258, 0.04, -612, false);
+  for (let px = 249; px <= 267; px += 4.5) {
+    addBoxTo(highwayGroup, 0.16, 0.09, 5.2, makeMat(0xf8fafc), px, 0.045, -612, false, 'detail');
+  }
+
+  // Perimeter Boundary Walls + Main Entrance Gate & Security Cabin (South Front z = -591)
+  addBoxTo(highwayGroup, 88, 1.9, 0.45, courtWallMat, 233, 0.95, -729, true);
+  addBoxTo(highwayGroup, 0.45, 1.9, 138, courtWallMat, 190, 0.95, -660, true);
+  addBoxTo(highwayGroup, 0.45, 1.9, 138, courtWallMat, 276, 0.95, -660, true);
+  addBoxTo(highwayGroup, 34, 1.9, 0.45, courtWallMat, 207, 0.95, -591, true);
+  addBoxTo(highwayGroup, 34, 1.9, 0.45, courtWallMat, 259, 0.95, -591, true);
+  addBoxTo(highwayGroup, 1.1, 4.6, 1.1, courtSand, 224.5, 2.3, -591, true);
+  addBoxTo(highwayGroup, 1.1, 4.6, 1.1, courtSand, 241.5, 2.3, -591, true);
+  addBoxTo(highwayGroup, 18.2, 0.9, 1.0, courtSand, 233, 4.5, -591, false);
+  addSignTo(highwayGroup, 'DISTRICT COURT & GOVT COMPLEX', 233, -590.3, 0, '#7c2d12', '#fef08a', 4.5, 15, 1.2);
+  // Security Guard Cabin at Gate
+  addBoxTo(highwayGroup, 4.2, 2.8, 3.6, courtCream, 220, 1.4, -595.5, true, 'detail');
+  addSignTo(highwayGroup, 'SECURITY', 220, -593.6, 0, '#1e3a8a', '#fff', 2.4, 3.2, 0.55);
+  npcManager?.spawnRolePerson?.('police', 223, 0, -593, 0);
+
+  // 1) DISTRICT COURT Complex (x = 250, z = -686) — Heritage judicial portico & columns
+  addBoxTo(highwayGroup, 34, 11.2, 22, courtCream, 250, 5.6, -686, true);
+  addBoxTo(highwayGroup, 35.6, 0.9, 23.6, courtSand, 250, 11.6, -686, false);
+  addBoxTo(highwayGroup, 20, 2.6, 12, courtSand, 250, 13.3, -686, false);
+  addBoxTo(highwayGroup, 16, 0.6, 7.5, courtSand, 250, 5.8, -672, false); // Front portico canopy
+  [-6, -2, 2, 6].forEach((ox) => {
+    addBoxTo(highwayGroup, 0.85, 5.6, 0.85, courtCream, 250 + ox, 2.8, -670, true, 'detail');
+  });
+  addBoxTo(highwayGroup, 30, 1.5, 0.15, windowMat, 250, 4.2, -674.9, false, 'detail');
+  addBoxTo(highwayGroup, 30, 1.5, 0.15, windowMat, 250, 8.2, -674.9, false, 'detail');
+  addSignTo(highwayGroup, 'DISTRICT COURT · जिला न्यायालय पानीपत', 250, -668.1, 0, '#7c2d12', '#ffffff', 6.4, 15, 1.5);
+  interactionSystem?.addSpot?.({
+    x: 250,
+    z: -666,
+    r: 4.5,
+    label: '[E] District Court Reception',
+    fn: () => callbacks?.toast?.('District Court Complex: Hearing Timings 09:30 – 16:30'),
+  });
+
+  // 2) GOVERNMENT OFFICE / Administrative Bhawan (x = 207, z = -686)
+  addBoxTo(highwayGroup, 28, 9.6, 22, makeMat(0xeae4d6), 207, 4.8, -686, true);
+  addBoxTo(highwayGroup, 29.2, 0.8, 23.2, courtNavy, 207, 10.0, -686, false);
+  addBoxTo(highwayGroup, 12, 0.5, 5.5, courtNavy, 207, 4.6, -672.5, false);
+  addBoxTo(highwayGroup, 24, 1.3, 0.15, windowMat, 207, 3.6, -674.9, false, 'detail');
+  addBoxTo(highwayGroup, 24, 1.3, 0.15, windowMat, 207, 7.2, -674.9, false, 'detail');
+  addSignTo(highwayGroup, 'GOVERNMENT OFFICE · प्रशासनिक भवन', 207, -669.6, 0, '#1e3a8a', '#ffffff', 5.2, 13.5, 1.4);
+
+  // 3) PUBLIC SERVICE CENTRE (x = 207, z = -640) & Public Waiting Area
+  addBoxTo(highwayGroup, 22, 5.2, 14, makeMat(0xf8fafc), 207, 2.6, -640, true);
+  addBoxTo(highwayGroup, 23.2, 0.6, 15.2, makeMat(0x0f766e), 207, 5.5, -640, false);
+  addSignTo(highwayGroup, 'PUBLIC SERVICE CENTRE · जन सेवा केंद्र', 207, -632.8, 0, '#0f766e', '#ffffff', 4.4, 13, 1.25);
+  interactionSystem?.addSpot?.({
+    x: 207,
+    z: -630,
+    r: 4.5,
+    label: '[E] Public Service Centre',
+    fn: () => callbacks?.toast?.('Public Service Centre: Certificates & E-Services Open'),
+  });
+
+  // Public Waiting Shed & Benches (x = 207, z = -612)
+  addBoxTo(highwayGroup, 12, 0.25, 4.5, courtNavy, 207, 3.2, -612, false, 'detail');
+  addBoxTo(highwayGroup, 4.0, 0.45, 0.8, woodMat, 204, 0.25, -612, false, 'detail');
+  addBoxTo(highwayGroup, 4.0, 0.45, 0.8, woodMat, 210, 0.25, -612, false, 'detail');
+  callbacks?.addSeat?.(204, -612, 0, 0.5, '[E] Sit in Court Waiting Area');
+  callbacks?.addSeat?.(210, -612, 0, 0.5, '[E] Sit in Court Waiting Area');
+
+  // 4) POLICE ADMINISTRATIVE OFFICE (x = 256, z = -642)
+  addBoxTo(highwayGroup, 18, 5.8, 12, makeMat(0xe5ddd0), 256, 2.9, -642, true);
+  addBoxTo(highwayGroup, 19, 0.65, 13, makeMat(0x8b1e24), 256, 6.1, -642, false);
+  addSignTo(highwayGroup, 'POLICE ADMIN OFFICE · पुलिस प्रशासन', 256, -635.8, 0, '#1e3a8a', '#fde047', 4.5, 11.5, 1.15);
+
+  // Shops & Tea Stall facing Court Complex South Gate across z=-580 Blvd
+  buildCityShop(highwayGroup, 214, -562, 14, 10, 'COURT TEA & SAMOSA STALL · चाय', 0xd97706, '#9a3412', true);
+  buildCityShop(highwayGroup, 250, -562, 15, 10, 'ADVOCATE & NOTARY CHAMBERS', 0x334155, '#1e3a8a', true);
+  interactionSystem?.addSpot?.({
+    x: 214,
+    z: -568,
+    r: 4,
+    label: '[E] Tea & Snacks Stall',
+    fn: () => callbacks?.openFood?.(),
+  });
+  npcManager?.spawnRolePerson?.('office', 233, 0, -650, 0);
+  npcManager?.spawnRolePerson?.('office', 208, 0, -626, 0.4);
+
   // Gharaunda Residential Colonies (West & East of x=295 Flyover)
   [
     [220, -495, 11, 10, 8.0, 'middle'],
@@ -751,12 +845,16 @@ export function buildRegionalCities({
   // Streetlights & Instanced Park Trees across both Flyover Enclaves
   const flyCorridorLamps = [];
   for (let lz = -715; lz <= -305; lz += 48) {
-    flyCorridorLamps.push([324, lz], [454, lz]);
+    flyCorridorLamps.push([282, lz], [324, lz], [454, lz]);
   }
   for (let lz = 215; lz <= 695; lz += 48) {
     flyCorridorLamps.push([324, lz], [454, lz]);
   }
   const flyCorridorTrees = [
+    [196, -620, 1.05],
+    [196, -660, 1.0],
+    [270, -656, 1.05],
+    [233, -714, 1.1],
     [400, -502, 1.05],
     [424, -514, 0.95],
     [388, -516, 1.0],

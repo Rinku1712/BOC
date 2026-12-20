@@ -449,7 +449,7 @@ export function buildEnvironment(scene, collisionSystem) {
     // Concrete Support Piers (h: 5.0 collider so elevated vehicles pass unobstructed overhead)
     // Skip East Station forecourt (-92..-50), Barsat Interchange throat (-36..+36), and all cross-roads
     if (f.usePortalPiers) {
-      const busyZ = [-685, -580, -440, -275, -172, -165, -90, 0, 90, 175, 240, 350, 460, 590, 690];
+      const busyZ = [-740, -685, -580, -440, -275, -172, -165, -90, 0, 90, 175, 240, 350, 460, 590, 690];
       const portalZ = [];
       for (let z = f.deckStart + 14; z <= f.deckEnd - 14; z += 48) {
         if (z > -94 && z < -46) continue;

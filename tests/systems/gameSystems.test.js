@@ -1285,4 +1285,145 @@ describe('Game Core Systems', () => {
     expect(challan.activeNotice).toBeNull();
     expect(toastFired).toBe(0);
   });
+
+  it('supports intercity Panipat-Karnal/Sonipat bus duty routes, alighting, and District Court complex', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const audio = new AudioSystem();
+    const nm = new NPCManager(scene, cs, audio);
+
+    // 1. District Court & Govt Complex roads, landmarks, POI, and district label
+    const noop = () => {};
+    const regional = buildRegionalCities({
+      scene,
+      collisionSystem: cs,
+      npcManager: nm,
+      callbacks: { addSeat: noop, openHospital: noop, openAtm: noop, openFood: noop, onRefuel: noop, toast: noop },
+    });
+    expect(regional.karnalGroup.children.length).toBeGreaterThan(2);
+    expect(REGIONAL_ROAD_SEGMENTS.some((s) => s.x0 === 180 && s.z0 === -740 && s.z1 === -275)).toBe(true);
+    expect(REGIONAL_ROAD_SEGMENTS.some((s) => s.z0 === -740 && s.x0 === 180 && s.x1 === 462)).toBe(true);
+    expect(getDistrictName(233, -660)).toBe('District Court & Govt Complex');
+    expect(getDistrictName(250, -686)).toBe('District Court & Govt Complex');
+    expect(MAP_POIS.some((p) => p.id === 'district_court_hub' && p.x === 233 && p.z === -660)).toBe(true);
+    expect(nm.districtWalkers.length).toBeGreaterThanOrEqual(2);
+
+    // 2. Intercity Bus Duty routes + alighting phase at intermediate stop and E-Depot
+    expect(BUS_DUTY_ROUTES.some((r) => r.id === 'panipat_karnal_express')).toBe(true);
+    expect(BUS_DUTY_ROUTES.some((r) => r.id === 'panipat_sonipat_express')).toBe(true);
+    const karnalRoute = BUS_DUTY_ROUTES.find((r) => r.id === 'panipat_karnal_express');
+    const courtRoute = BUS_DUTY_ROUTES.find((r) => r.id === 'gharaunda_north_depot');
+    expect(courtRoute.stops.some((s) => s.id === 'court_gate')).toBe(true);
+    expect(karnalRoute.stops.some((s) => (s.dropCount || 0) > 0)).toBe(true);
+
+    const duty = new BusDutySystem(scene);
+    const bus = createCarMesh('hrgreen', 219, -22, 0);
+    const player = { ...createInitialPlayerState(), money: 1000, position: new THREE.Vector3(219, 0, -22) };
+    expect(duty.startDuty(bus, karnalRoute, player, () => {})).toBe(true);
+    expect(duty.active).toBe(true);
+
+    for (let i = 0; i < karnalRoute.stops.length - 1; i++) {
+      const stop = karnalRoute.stops[i];
+      bus.position.set(stop.x, 0, stop.z);
+      bus.userData.v = 0;
+      bus.userData.speed = 0;
+      duty.update(0.2, { player, drivingCar: bus, toast: () => {}, audioSystem: audio });
+      for (let t = 0; t < 8; t++) {
+        duty.update(0.65, { player, drivingCar: bus, toast: () => {}, audioSystem: audio });
+      }
+    }
+    // Arrive at E-Depot (final stop) -> enters dropoff alighting phase then pays reward
+    const depotStop = karnalRoute.stops[karnalRoute.stops.length - 1];
+    bus.position.set(depotStop.x, 0, depotStop.z);
+    bus.userData.v = 0;
+    bus.userData.speed = 0;
+    duty.update(0.2, { player, drivingCar: bus, toast: () => {}, audioSystem: audio });
+    expect(duty.phase).toBe('dropoff');
+    duty.update(1.8, { player, drivingCar: bus, toast: () => {}, audioSystem: audio });
+    expect(duty.active).toBe(false);
+    expect(duty.lastSummary).toBeTruthy();
+    expect(duty.lastSummary.totalEarned).toBeGreaterThan(0);
+    expect(player.money).toBe(1000 + duty.lastSummary.totalEarned);
+  });
+
+  it('allows cars and bikes to drive smoothly on railway tracks, warns of approaching trains, and plays distance-attenuated horn', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const audio = new AudioSystem();
+    const nm = new NPCManager(scene, cs, audio);
+    const railSys = new RailwaySystem(scene, cs, nm, audio);
+    const vc = new VehicleController(scene);
+
+    // 1. AudioSystem train horn range guard (safe when audio ctx inactive)
+    expect(audio.playTrainHorn(240, 0)).toBe(false);
+
+    // 2. Drive a car and a bike onto an open Panipat railway track rail leg
+    const onRailPt = railSys.network.tracks[0].sampleClockwise(45);
+    const trackHit = railSys.network.getNearestTrackPoint(onRailPt.x, onRailPt.z, 2.6);
+    expect(trackHit).toBeTruthy();
+    expect(trackHit.dist).toBeLessThan(0.2);
+
+    const car = createCarMesh('sedan', trackHit.x, trackHit.z, trackHit.heading);
+    car.userData.v = 12;
+
+    const bike = createCarMesh('bike', trackHit.x, trackHit.z, trackHit.heading);
+    bike.userData.v = 10;
+
+    const player = {
+      ...createInitialPlayerState(),
+      position: new THREE.Vector3(trackHit.x, 0, trackHit.z),
+      mesh: new THREE.Group(),
+    };
+    const keys = { KeyW: true };
+    const stepOpts = {
+      keys,
+      joy: { x: 0, y: 0 },
+      player,
+      cameraSystem: { yaw: 0 },
+      audioSystem: audio,
+      collisionSystem: cs,
+      railwaySystem: railSys,
+    };
+
+    vc.stepDriving(car, 0.1, stepOpts);
+    expect(car.userData.onRailwayTrack).toBe(true);
+    expect(car.position.y).toBeGreaterThanOrEqual(0.14);
+
+    vc.stepDriving(bike, 0.1, stepOpts);
+    expect(bike.userData.onRailwayTrack).toBe(true);
+    expect(bike.position.y).toBeGreaterThanOrEqual(0.14);
+
+    // Leaving railway tracks back onto city road clears onRailwayTrack without disappearing
+    car.position.set(0, 0, 0);
+    vc.stepDriving(car, 0.1, stepOpts);
+    expect(car.userData.onRailwayTrack).toBe(false);
+    expect(car.visible).toBe(true);
+
+    // 3. Train approaching warning & lateral non-overlapping deflection when car blocks track
+    const train = railSys.trains[0];
+    const tSpec = railSys.network.tracks[train.trackIndex];
+    train.speed = 18;
+    const warnD = (train.d + (train.dir || 1) * 35 + tSpec.totalLength) % tSpec.totalLength;
+    const warnPt = tSpec.sampleClockwise(warnD);
+    car.position.set(warnPt.x, 0.14, warnPt.z);
+    player.x = car.position.x;
+    player.y = car.position.y;
+    player.z = car.position.z;
+    railSys.update(0.05, { player, drivingCar: car, toast: () => {} });
+    const telem = railSys.getRailwayTelemetry(car.position.x, car.position.z);
+    expect(telem.onTrack).toBe(true);
+    expect(telem.approachingTrainWarning).toBeTruthy();
+
+    // Direct train proximity pushes vehicle laterally off rails instead of teleporting away
+    const hitPt = tSpec.sampleClockwise(train.d);
+    car.position.set(hitPt.x, 0.14, hitPt.z);
+    player.x = car.position.x;
+    player.y = car.position.y;
+    player.z = car.position.z;
+    railSys.update(0.05, { player, drivingCar: car, toast: () => {} });
+    const dAfter = Math.hypot(car.position.x - hitPt.x, car.position.z - hitPt.z);
+    expect(dAfter).toBeGreaterThanOrEqual(4.5);
+    expect(dAfter).toBeLessThan(12);
+    expect(car.visible).toBe(true);
+  });
 });

@@ -1,15 +1,23 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bus, Users, MapPin, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { useGame } from '@/hooks/useGame';
 import { ContextModal } from '@/ui/components/ContextModal';
-import { BUS_DUTY_CAPACITY } from '@/game/missions/BusDutySystem';
+import { BUS_DUTY_CAPACITY, BUS_DUTY_ROUTES } from '@/game/missions/BusDutySystem';
 
 export function BusDutyModal() {
   const { gameManager, state } = useGame();
   const modal = state.activeModal;
+  const recommendedId = modal?.payload?.route?.id || BUS_DUTY_ROUTES[0].id;
+  const [selectedRouteId, setSelectedRouteId] = useState(recommendedId);
+
+  useEffect(() => {
+    if (modal?.name === 'busDutyOffer') {
+      setSelectedRouteId(modal.payload?.route?.id || BUS_DUTY_ROUTES[0].id);
+    }
+  }, [modal]);
 
   if (modal?.name === 'busDutyOffer') {
-    const route = modal.payload?.route;
+    const route = BUS_DUTY_ROUTES.find((r) => r.id === selectedRouteId) || modal.payload?.route || BUS_DUTY_ROUTES[0];
     return (
       <ContextModal
         title="Haryana Roadways · Bus Duty"
@@ -24,6 +32,19 @@ export function BusDutyModal() {
               <div className="btc-duty-q">Would you like to start a Paid Bus Duty?</div>
               {route && <div className="btc-duty-sub">{route.name}</div>}
             </div>
+          </div>
+
+          <div className="btc-option-chips">
+            {BUS_DUTY_ROUTES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`btc-choice-chip ${route.id === r.id ? 'is-active' : ''}`}
+                onClick={() => setSelectedRouteId(r.id)}
+              >
+                {r.name.replace(' → E-Depot', '')}
+              </button>
+            ))}
           </div>
 
           {route && (
@@ -47,9 +68,9 @@ export function BusDutyModal() {
             <button
               type="button"
               className="btc-pill-btn btc-pill-btn--ok"
-              onClick={() => gameManager.startPaidBusDuty()}
+              onClick={() => gameManager.startPaidBusDuty(route)}
             >
-              <Bus size={15} /> Start Paid Duty
+              <Bus size={15} /> Start Paid Bus Duty
             </button>
             <button
               type="button"

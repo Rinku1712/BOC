@@ -222,6 +222,7 @@ export class CollisionSystem {
       minY: extra.minY ?? -10,
       vehicleOnly: !!extra.vehicleOnly,
       pedestrianOnly: !!extra.pedestrianOnly,
+      railTrackGuard: !!extra.railTrackGuard,
       _stamp: 0,
     };
     this.colliders.push(col);
@@ -302,7 +303,7 @@ export class CollisionSystem {
     }
   }
 
-  resolveEntity(entity, radius, isVehicle = false) {
+  resolveEntity(entity, radius, isVehicle = false, ignoreRailTrackGuards = false) {
     const ey = entity.y ?? 0;
     const r2 = radius * radius;
     let hitAny = false;
@@ -312,6 +313,7 @@ export class CollisionSystem {
       this._forEachCandidate(entity.x, entity.z, radius, (b) => {
         if (b.vehicleOnly && !isVehicle) return;
         if (b.pedestrianOnly && isVehicle) return;
+        if (b.railTrackGuard && ignoreRailTrackGuards) return;
         if (ey > b.h || ey < (b.minY ?? -10)) return;
 
         const nx = Math.max(b.x0, Math.min(entity.x, b.x1));
@@ -389,6 +391,7 @@ export class CollisionSystem {
     const cy = car.position.y || 0;
     let collided = false;
 
+    const allowRail = T.category === 'car' || T.category === 'bike' || T.category === 'threewheeler';
     for (let i = 0; i < offsets.length; i++) {
       const off = offsets[i];
       const probe = {
@@ -398,7 +401,7 @@ export class CollisionSystem {
       };
       const ox = probe.x;
       const oz = probe.z;
-      if (this.resolveEntity(probe, radius, true)) {
+      if (this.resolveEntity(probe, radius, true, allowRail)) {
         car.position.x += probe.x - ox;
         car.position.z += probe.z - oz;
         collided = true;

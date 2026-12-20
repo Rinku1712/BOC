@@ -26,11 +26,31 @@ export const BUS_DUTY_ROUTES = [
   },
   {
     id: 'gharaunda_north_depot',
-    name: 'Gharaunda Flyover & North City → E-Depot',
+    name: 'Gharaunda Flyover & Court Complex → E-Depot',
     stops: [
       { id: 'gharaunda_fly', name: 'Gharaunda Flyover Bus Stop', x: 334, z: -534, px: 340, pz: -534, waitCount: 5 },
-      { id: 'north_stn', name: 'Panipat North Station Stop', x: 12, z: -238, px: 10, pz: -229, waitCount: 5 },
-      { id: 'hospital_spine', name: 'Govt Hospital & Civic Spine', x: 186, z: -127, px: 180, pz: -127, waitCount: 4 },
+      { id: 'court_gate', name: 'District Court Complex Gate', x: 233, z: -582, px: 233, pz: -588, waitCount: 4, dropCount: 1 },
+      { id: 'north_stn', name: 'Panipat North Station Stop', x: 12, z: -238, px: 10, pz: -229, waitCount: 5, dropCount: 2 },
+      { id: 'edepot_drop', name: 'Panipat e-Bus Depot (Drop-off)', x: 200, z: -12, px: 204, pz: -10, isDepot: true },
+    ],
+  },
+  {
+    id: 'panipat_karnal_express',
+    name: 'Panipat–Karnal Intercity → E-Depot',
+    stops: [
+      { id: 'gharaunda_fly', name: 'Gharaunda Flyover Bus Stop', x: 334, z: -534, px: 340, pz: -534, waitCount: 5 },
+      { id: 'karnal_sec12', name: 'Karnal Sec-12 Bus Stop', x: 134, z: -876, px: 134, pz: -870, waitCount: 5, dropCount: 2 },
+      { id: 'karnal_bus_stn', name: 'Karnal City Bus Stand', x: 185, z: -1150, px: 185, pz: -1158, waitCount: 5, dropCount: 3 },
+      { id: 'edepot_drop', name: 'Panipat e-Bus Depot (Drop-off)', x: 200, z: -12, px: 204, pz: -10, isDepot: true },
+    ],
+  },
+  {
+    id: 'panipat_sonipat_express',
+    name: 'Panipat–Sonipat Intercity → E-Depot',
+    stops: [
+      { id: 'samalkha_fly', name: 'Samalkha Flyover Bus Stop', x: 334, z: 514, px: 340, pz: 514, waitCount: 5 },
+      { id: 'murthal_stop', name: 'Murthal NH-44 Bus Stop', x: 14, z: 846, px: 14, pz: 852, waitCount: 5, dropCount: 2 },
+      { id: 'sonipat_chowk', name: 'Sonipat Subhash Chowk Stop', x: -92, z: 1034, px: -92, pz: 1028, waitCount: 5, dropCount: 3 },
       { id: 'edepot_drop', name: 'Panipat e-Bus Depot (Drop-off)', x: 200, z: -12, px: 204, pz: -10, isDepot: true },
     ],
   },
@@ -314,9 +334,28 @@ export class BusDutySystem {
         if (stop.isDepot) {
           this.phase = 'dropoff';
           this.phaseTimer = 1.6;
+          // Position exiting passengers at the bus door to walk off onto Depot apron
+          const h = this.bus.userData?.h ?? this.bus.rotation.y ?? 0;
+          const dxDoor = this.bus.position.x + Math.sin(h) * 2.2 + Math.cos(h) * 1.3;
+          const dzDoor = this.bus.position.z + Math.cos(h) * 2.2 - Math.sin(h) * 1.3;
+          const exitVis = Math.min(3, this.passengers || 3);
+          for (let i = 0; i < this.paxPool.length; i++) {
+            const p = this.paxPool[i];
+            if (i < exitVis) {
+              p.rig.g.position.set(dxDoor + (i - 1) * 0.6, 0, dzDoor);
+              p.rig.g.visible = true;
+              p.boarded = false;
+            } else {
+              p.rig.g.visible = false;
+            }
+          }
           audioSystem?.playAirBrake?.(0);
-          toast?.('Arrived at E-Depot — dropping off passengers…');
+          toast?.('Arrived at E-Depot — passengers alighting…');
         } else {
+          if (stop.dropCount && this.passengers > 0) {
+            const alighted = Math.min(this.passengers, stop.dropCount);
+            this.passengers = Math.max(0, this.passengers - alighted);
+          }
           this.phase = 'boarding';
           const availableRoom = Math.max(0, BUS_DUTY_CAPACITY - this.passengers);
           this.boardingTargetCount = Math.min(availableRoom, stop.waitCount || 4);
@@ -386,7 +425,26 @@ export class BusDutySystem {
 
     if (this.phase === 'dropoff') {
       this.phaseTimer -= dt;
+      // Walk alighting passengers outward toward E-Depot apron
+      for (let i = 0; i < this.paxPool.length; i++) {
+        const p = this.paxPool[i];
+        if (!p.rig.g.visible) continue;
+        const tx = (stop.px ?? stop.x) + (i - 1) * 1.4;
+        const tz = stop.pz ?? stop.z;
+        const dx = tx - p.rig.g.position.x;
+        const dz = tz - p.rig.g.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.3) {
+          p.rig.g.position.x += (dx / d) * 2.1 * dt;
+          p.rig.g.position.z += (dz / d) * 2.1 * dt;
+          p.rig.g.rotation.y = Math.atan2(dx, dz);
+          const s = Math.sin(tNow * 7 + i) * 0.55;
+          p.rig.c.rotation.x = s;
+          p.rig.d.rotation.x = -s;
+        }
+      }
       if (this.phaseTimer <= 0) {
+        this.passengers = 0;
         this.stopsCompleted++;
         const summary = this._completeDuty(player, audioSystem);
         return { completed: true, summary };

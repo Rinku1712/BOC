@@ -459,36 +459,71 @@ export class AudioSystem {
     return true;
   }
 
-  playTrainHorn(distance = 0) {
+  playTrainHorn(distance = 0, pan = 0) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.paused) return false;
-    if (distance > 140) return false;
+    if (distance > 165) return false;
     const nowPerf = performance.now();
-    if (nowPerf - this._lastTrainHornTime < 3500) return false;
+    if (nowPerf - this._lastTrainHornTime < 3400) return false;
     this._lastTrainHornTime = nowPerf;
 
-    const att = Math.max(0.04, 1 / (1 + (Math.max(0, distance) / 36) ** 1.45));
+    const att = Math.max(0.035, 1 / (1 + (Math.max(0, distance) / 42) ** 1.45));
     const t0 = this.ctx.currentTime + 0.01;
-    const blast = (start, dur) => {
+    const chord = [277.18, 349.23, 415.3]; // Authentic Indian locomotive WAP-4/WAP-7 brass air-horn triad
+
+    const blast = (start, dur, amp = 1.0) => {
       const filt = this.ctx.createBiquadFilter();
       filt.type = 'lowpass';
-      filt.frequency.value = 780;
+      filt.frequency.setValueAtTime(1380, start);
+      filt.frequency.exponentialRampToValueAtTime(840, start + dur);
+      filt.Q.value = 1.1;
+
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, start);
-      g.gain.linearRampToValueAtTime(0.45 * att, start + 0.06);
+      g.gain.linearRampToValueAtTime(0.46 * att * amp, start + 0.055);
+      g.gain.setValueAtTime(0.42 * att * amp, start + Math.max(0.08, dur - 0.14));
       g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+      let outNode = g;
+      if (this.ctx.createStereoPanner) {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+        g.connect(panner);
+        outNode = panner;
+      }
+      outNode.connect(this.hornGain);
       filt.connect(g);
-      g.connect(this.hornGain);
-      [311.13, 392.0].forEach((freq) => {
+
+      chord.forEach((freq, idx) => {
         const osc = this.ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.value = freq;
+        osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(freq + (idx - 1) * 0.9, start);
         osc.connect(filt);
         osc.start(start);
         osc.stop(start + dur + 0.04);
       });
+
+      // Breathy brass air valve hiss layer
+      if (this._noiseBuf) {
+        const air = this.ctx.createBufferSource();
+        air.buffer = this._noiseBuf;
+        const airFilt = this.ctx.createBiquadFilter();
+        airFilt.type = 'bandpass';
+        airFilt.frequency.value = 920;
+        airFilt.Q.value = 1.5;
+        const airG = this.ctx.createGain();
+        airG.gain.setValueAtTime(0.001, start);
+        airG.gain.linearRampToValueAtTime(0.11 * att * amp, start + 0.05);
+        airG.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        air.connect(airFilt);
+        airFilt.connect(airG);
+        airG.connect(outNode === g ? this.hornGain : outNode);
+        air.start(start);
+        air.stop(start + dur + 0.04);
+      }
     };
-    blast(t0, 0.65);
-    blast(t0 + 0.82, 0.35);
+
+    blast(t0, 0.72, 1.0);
+    blast(t0 + 0.88, 0.42, 0.9);
     return true;
   }
 

@@ -194,11 +194,15 @@ export function GameHUD() {
             )}
           </div>
 
-          {/* Railway Crossing Warning */}
-          {state.railwayTelemetry?.crossingWarning && (
+          {/* Railway Crossing & Track Approach Warnings */}
+          {(state.railwayTelemetry?.approachingTrainWarning || state.railwayTelemetry?.crossingWarning) && (
             <div className="btc-crossing-alert">
               <AlertTriangle size={15} />
-              <span>RAILWAY CROSSING CLOSED · {state.railwayTelemetry.crossingWarning.toUpperCase()}</span>
+              <span>
+                {state.railwayTelemetry?.approachingTrainWarning
+                  ? state.railwayTelemetry.approachingTrainWarning.toUpperCase()
+                  : `RAILWAY CROSSING CLOSED · ${state.railwayTelemetry.crossingWarning.toUpperCase()}`}
+              </span>
             </div>
           )}
 
