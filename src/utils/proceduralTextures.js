@@ -23,6 +23,14 @@ export function createCanvasTexture(width, height, drawFn, cacheKey = null) {
   return texture;
 }
 
+let muktaFontReadyPromise = null;
+function getMuktaFontReady() {
+  if (!muktaFontReadyPromise && typeof document !== 'undefined' && document.fonts?.load) {
+    muktaFontReadyPromise = document.fonts.load('700 32px Mukta', 'पानीपत').catch(() => {});
+  }
+  return muktaFontReadyPromise;
+}
+
 export function createSignTexture(text, width, height, bg, fg, fontPx) {
   const key = `sign|${text}|${width}x${height}|${bg}|${fg}|${fontPx}`;
   if (textureCache.has(key)) {
@@ -52,14 +60,15 @@ export function createSignTexture(text, width, height, bg, fg, fontPx) {
   texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = true;
   textureCache.set(key, texture);
-  if (typeof document !== 'undefined' && document.fonts) {
-    document.fonts
-      .load(`700 ${fontPx}px Mukta`, text)
-      .then(() => {
+  // Only re-render once Mukta loads for signs with non-ASCII / Devanagari text
+  if (/[^\x00-\x7F]/.test(text)) {
+    const p = getMuktaFontReady();
+    if (p) {
+      p.then(() => {
         draw();
         texture.needsUpdate = true;
-      })
-      .catch(() => { });
+      });
+    }
   }
   return texture;
 }

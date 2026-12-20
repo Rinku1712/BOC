@@ -32,6 +32,8 @@ export class TrafficManager {
     this.wantedT = 0;
     this.trafficDensity = 1;
     this.vehicleCullDist = 260;
+    this._frame = 0;
+    this._tollActiveBuf = [];
 
     this.initAmbientTraffic();
     this.initScheduledBuses();
@@ -186,21 +188,23 @@ export class TrafficManager {
 
   getTollActiveVehicles() {
     const tollZList = [-355, -685, 690];
-    const list = this.tollCars
-      .filter((tc) => tollZList.some((tz) => Math.abs(tc.z - tz) < 14))
-      .map((tc) => ({
-        active: true,
-        x: tc.x,
-        z: tc.z,
-        mesh: tc.c,
-      }));
-    for (let i = 0; i < this.buses.length; i++) {
-      const b = this.buses[i].c;
-      if (tollZList.some((tz) => Math.abs(b.position.z - tz) < 16)) {
-        list.push({ active: true, x: b.position.x, z: b.position.z, mesh: b });
+    this._tollActiveBuf.length = 0;
+    for (let i = 0; i < this.tollCars.length; i++) {
+      const tc = this.tollCars[i];
+      if (!tc.c.visible) continue;
+      if (Math.abs(tc.z - -355) < 14 || Math.abs(tc.z - -685) < 14 || Math.abs(tc.z - 690) < 14) {
+        this._tollActiveBuf.push({ active: true, x: tc.x, z: tc.z, mesh: tc.c });
       }
     }
-    return list;
+    for (let i = 0; i < this.buses.length; i++) {
+      const b = this.buses[i].c;
+      if (!b.visible) continue;
+      const bz = b.position.z;
+      if (Math.abs(bz - -355) < 16 || Math.abs(bz - -685) < 16 || Math.abs(bz - 690) < 16) {
+        this._tollActiveBuf.push({ active: true, x: b.position.x, z: bz, mesh: b });
+      }
+    }
+    return this._tollActiveBuf;
   }
 
   initScheduledBuses() {
@@ -453,7 +457,8 @@ export class TrafficManager {
   }
 
   update(dt, { player, drivingCar, ewLight, barClosed, toast }) {
-    const cullSq = Math.max(210, this.vehicleCullDist) ** 2;
+    this._frame++;
+    const cullSq = Math.max(150, this.vehicleCullDist) ** 2;
 
     const triggerAiHorn = (vehMeta, mesh) => {
       if ((vehMeta._hornCd || 0) > 0 || !mesh.visible || !this.audioSystem?.playHorn) return;
@@ -477,6 +482,15 @@ export class TrafficManager {
           a.c.visible = false;
           continue;
         }
+      }
+      if (dSqCur > cullSq) {
+        a.c.visible = false;
+        if ((this._frame + i) % 4 !== 0) continue;
+        a.x += a.dir * a.v * (dt * 4);
+        if (a.x > 240) a.x = -230;
+        if (a.x < -230) a.x = 240;
+        a.c.position.x = a.x;
+        continue;
       }
       if (a.impactPause > 0) a.impactPause = Math.max(0, a.impactPause - dt);
       let tgt = a.impactPause > 0 ? 0 : 9;
@@ -529,6 +543,17 @@ export class TrafficManager {
           a.c.visible = false;
           continue;
         }
+      }
+      if (dSqCur > cullSq) {
+        a.c.visible = false;
+        if ((this._frame + i) % 4 !== 0) continue;
+        a.x += a.dir * a.v * (dt * 4);
+        const minX = a.minX !== undefined ? a.minX : -130;
+        const mxx = a.maxX !== undefined ? a.maxX : a.z > 100 ? 110 : a.z > 0 ? 138 : 165;
+        if (a.x > mxx) a.x = minX;
+        if (a.x < minX) a.x = mxx;
+        a.c.position.x = a.x;
+        continue;
       }
       if (a.impactPause > 0) a.impactPause = Math.max(0, a.impactPause - dt);
       let tg = a.impactPause > 0 ? 0 : a.sp * (rush ? 0.6 : 1);

@@ -627,6 +627,19 @@ export class NPCManager {
         w.o.g.visible = false;
         continue;
       }
+      const rawWxPre = w.x0 + (w.x1 - w.x0) * w.t;
+      const rawWzPre = w.z0 + (w.z1 - w.z0) * w.t;
+      const preDSq = (rawWxPre - playerX) ** 2 + (rawWzPre - playerZ) ** 2;
+      if (preDSq > cullSq) {
+        w.o.g.visible = false;
+        if ((this.frameCounter + i) % 4 !== 0) continue;
+        w.t += (w.d * 1.3 * (dt * 4)) / w.L;
+        if (w.t > 1 || w.t < 0) {
+          w.d *= -1;
+          w.t = Math.max(0, Math.min(1, w.t));
+        }
+        continue;
+      }
       w.t += (w.d * 1.3 * dt) / w.L;
       if (w.t > 1 || w.t < 0) {
         w.d *= -1;

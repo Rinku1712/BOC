@@ -1105,4 +1105,83 @@ describe('Game Core Systems', () => {
     expect(cs.isBlocked(94.4, 140, 0, 0.9, true)).toBe(true);
     expect(cs.isBlocked(96.5, 140, 0, 0.45, false)).toBe(false);
   });
+
+  it('prevents multiple trains from overlapping at railway stations, releases platforms on departure without deadlocks, and optimizes Low-End performance', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const audio = new AudioSystem();
+    const railSys = new RailwaySystem(scene, cs, nm, audio);
+    const p = createInitialPlayerState();
+
+    // 1. Force BOTH Panipat Inner train (shatabdi) and Regional Inner train (kalka_karnal_exp) toward Panipat West Station simultaneously!
+    const panipatWestStop = railSys.trains[0].track.stationStops.find((s) => s.id === 'west');
+    const regWestStop = railSys.trains[4].track.stationStops.find((s) => s.id === 'west');
+    expect(panipatWestStop).toBeDefined();
+    expect(regWestStop).toBeDefined();
+
+    // Dock train[0] right at West Station platform and advance train[4] directly behind it approaching West Station
+    const shatabdi = railSys.trains[0];
+    const kalkaExp = railSys.trains[4];
+    shatabdi.d = panipatWestStop.cwDist;
+    shatabdi.dwellStationId = 'west';
+    shatabdi.dwellTimer = 5;
+    shatabdi.speed = 0;
+    railSys.positionTrainCars(shatabdi);
+
+    // Position kalkaExp 96m upstream approaching West Station on shared inner channel
+    const Lreg = kalkaExp.track.totalLength;
+    kalkaExp.d = (regWestStop.cwDist - 96 + Lreg) % Lreg;
+    kalkaExp.speed = 24;
+    kalkaExp.dwellTimer = 0;
+    kalkaExp.dwellStationId = null;
+    kalkaExp.lastStationId = null;
+    railSys.positionTrainCars(kalkaExp);
+
+    expect(railSys.isPlatformOccupied('west', 0, kalkaExp)).toBe(true);
+
+    // Simulate 80 steps (4s): kalkaExp MUST wait outside West Station platform without overlapping shatabdi!
+    for (let i = 0; i < 80; i++) {
+      railSys.update(0.05, { player: p, drivingCar: null, exitCar: () => { }, toast: () => { } });
+      const headDist = Math.hypot(kalkaExp.headPos.x - shatabdi.headPos.x, kalkaExp.headPos.z - shatabdi.headPos.z);
+      expect(headDist).toBeGreaterThan(60);
+      expect(kalkaExp.dwellStationId).not.toBe('west');
+    }
+
+    // 2. Simulate departure: once shatabdi finishes dwelling and clears platform (>78m), kalkaExp smoothly proceeds and docks without deadlock!
+    for (let i = 0; i < 420; i++) {
+      railSys.update(0.1, { player: p, drivingCar: null, exitCar: () => { }, toast: () => { } });
+      if (kalkaExp.dwellStationId === 'west') break;
+    }
+    expect(kalkaExp.dwellStationId).toBe('west');
+
+    // 3. Same-track two trains (shatabdi vs passenger_cw) maintain >75m head-to-head spacing around loop
+    const passengerCw = railSys.trains[1];
+    passengerCw.d = panipatWestStop.cwDist;
+    passengerCw.dwellStationId = 'west';
+    passengerCw.dwellTimer = 6;
+    shatabdi.d = (panipatWestStop.cwDist - 98 + shatabdi.track.totalLength) % shatabdi.track.totalLength;
+    shatabdi.dwellStationId = null;
+    shatabdi.lastStationId = null;
+    shatabdi.speed = 20;
+    railSys.positionTrainCars(passengerCw);
+    railSys.positionTrainCars(shatabdi);
+    for (let i = 0; i < 60; i++) {
+      railSys.update(0.05, { player: p, drivingCar: null, exitCar: () => { }, toast: () => { } });
+      expect(railSys.forwardDistance(shatabdi.track, shatabdi.d, passengerCw.d, shatabdi.dir)).toBeGreaterThan(65);
+    }
+
+    // 4. Low-End Laptop Mode optimizations: default preset 'low', distant train culling & zero-alloc getTollActiveVehicles
+    const def = loadSettings();
+    expect(def.preset).toBe('low');
+    railSys.setQualityProfile({ midCullDist: 118 });
+    railSys.update(0.05, { player: { ...p, x: 500, z: 500 }, drivingCar: null, exitCar: () => { }, toast: () => { } });
+    expect(railSys.trains.every((tr) => tr.cars.every((c) => c.mesh.visible === false))).toBe(true);
+
+    const vm = new VehicleManager(scene);
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const b1 = tm.getTollActiveVehicles();
+    const b2 = tm.getTollActiveVehicles();
+    expect(b1).toBe(b2); // Same preallocated buffer reused with zero per-frame array allocations
+  });
 });

@@ -274,7 +274,7 @@ export class RailwaySystem {
 
   /**
    * Returns true if any other train on the same platform channel (0/2 inner or 1/3 outer)
-   * currently occupies or reserves this station platform, or still has coaches within 78m.
+   * currently occupies or reserves this station platform, or still has coaches within 54m of platform.
    */
   isPlatformOccupied(stationId, trackChannel, ignoreTrain = null) {
     const st = this._stationCoords.get(stationId);
@@ -283,12 +283,14 @@ export class RailwaySystem {
       const o = this.trains[i];
       if (o === ignoreTrain || o.trackIndex % 2 !== ch) continue;
       if (o.dwellStationId === stationId || o.reservedStopId === stationId) return true;
+      // Waiting trains held safely upstream must never lock the platform ahead of them
+      if (o.waitingAtStop === stationId) continue;
       if (st) {
         for (let ci = 0; ci < o.cars.length; ci++) {
           const pos = o.cars[ci].mesh.position;
           const dx = pos.x - st.x;
           const dz = pos.z - st.z;
-          if (dx * dx + dz * dz < 78 * 78) return true;
+          if (dx * dx + dz * dz < 54 * 54) return true;
         }
       }
     }
@@ -383,6 +385,7 @@ export class RailwaySystem {
         tr.dwellTimer -= stepDt;
         tr.speed = 0;
         if (tr.dwellTimer <= 0) {
+          if (tr.dwellStationId) tr.lastStationId = tr.dwellStationId;
           tr.dwellStationId = null;
           tr.reservedStopId = null;
         }
@@ -423,9 +426,11 @@ export class RailwaySystem {
         }
       }
 
-      // 2) Station platform occupancy reservation, holding signal & smooth docking
+      // 2) Station platform occupancy reservation, holding signal & smooth anti-tunneling docking
       if (tr._hornCd > 0) tr._hornCd -= stepDt;
       let dockedNow = false;
+      let approachingStop = null;
+      let prevApproachDist = Infinity;
       for (let si = 0; si < track.stationStops.length; si++) {
         const stop = track.stationStops[si];
         const distToStop = this.forwardDistance(track, tr.d, stop.cwDist, tr.dir);
@@ -434,16 +439,19 @@ export class RailwaySystem {
           if (occupied) {
             if (tr.reservedStopId === stop.id) tr.reservedStopId = null;
             tr.waitingAtStop = stop.id;
-            // Hold safely before the station throat (85m before platform center) until clear
-            if (distToStop <= 88) {
+            // Hold safely before the station throat (92m before platform center) until clear
+            if (distToStop <= 93) {
               targetSpeed = 0;
             } else {
-              targetSpeed = Math.min(targetSpeed, Math.max(0, (distToStop - 85) * 0.48));
+              const safeHoldSp = Math.sqrt(2 * 8.5 * Math.max(0, distToStop - 92));
+              targetSpeed = Math.min(targetSpeed, safeHoldSp);
             }
           } else {
             tr.waitingAtStop = null;
             tr.reservedStopId = stop.id;
-            if (distToStop < 2.2) {
+            approachingStop = stop;
+            prevApproachDist = distToStop;
+            if (distToStop < 2.6) {
               tr.d = stop.cwDist;
               tr.speed = 0;
               tr.dwellTimer = 9;
@@ -458,7 +466,10 @@ export class RailwaySystem {
               this.audioSystem?.playTrainHorn?.(Math.sqrt(pDistSq));
               tr._hornCd = 14;
             }
-            targetSpeed = Math.min(targetSpeed, Math.max(3.5, distToStop * 0.45));
+            if (distToStop < 110) {
+              const brakeSp = Math.max(3.2, Math.sqrt(2 * 7.5 * Math.max(0, distToStop)));
+              targetSpeed = Math.min(targetSpeed, brakeSp);
+            }
           }
         } else if (distToStop > 120 && tr.lastStationId === stop.id) {
           tr.lastStationId = null;
@@ -469,10 +480,22 @@ export class RailwaySystem {
       if (dockedNow) continue;
 
       // Smooth acceleration / braking (instant clamp to 0 near holding signal prevents creeping over threshold)
-      const accel = targetSpeed > tr.speed ? 6.5 : 13.5;
+      const accel = targetSpeed > tr.speed ? 6.5 : 14.5;
       tr.speed += Math.sign(targetSpeed - tr.speed) * Math.min(Math.abs(targetSpeed - tr.speed), accel * stepDt);
-      if (targetSpeed === 0 && tr.speed < 0.8) tr.speed = 0;
-      tr.d = ((tr.d + tr.dir * tr.speed * stepDt) % L + L) % L;
+      if (targetSpeed === 0 && tr.speed < 0.9) tr.speed = 0;
+      const moveAmt = tr.speed * stepDt;
+      if (approachingStop && prevApproachDist <= moveAmt + 2.6) {
+        // Snap cleanly onto platform if this frame steps across the stop marker (zero overshoot/tunneling)
+        tr.d = approachingStop.cwDist;
+        tr.speed = 0;
+        tr.dwellTimer = 9;
+        tr.dwellStationId = approachingStop.id;
+        tr.lastStationId = approachingStop.id;
+        tr.reservedStopId = null;
+        this.positionTrainCars(tr);
+        continue;
+      }
+      tr.d = ((tr.d + tr.dir * moveAmt) % L + L) % L;
       this.positionTrainCars(tr);
     }
 
@@ -559,7 +582,6 @@ export class RailwaySystem {
         }
       }
     }
-    void L0;
   }
 
   getRailwayTelemetry(playerX, playerZ) {

@@ -661,5 +661,11 @@ export class AudioSystem {
     }
     this.setCarEngine(false, 0);
     this.setCraftSound(false, 0);
+    try {
+      this.ctx?.close?.();
+    } catch {
+      // Ignore close errors in headless environments
+    }
+    this.ctx = null;
   }
 }

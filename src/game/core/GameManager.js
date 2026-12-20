@@ -380,6 +380,9 @@ export class GameManager {
         vehicleCullDist: prof.midCullDist || prof.viewDistMultiplier * 250,
       });
     }
+    if (this.railwaySystem) {
+      this.railwaySystem.setQualityProfile(prof);
+    }
     if (this.wildlifeManager) {
       this.wildlifeManager.setQualityProfile({
         density: prof.npcDensity,
@@ -1526,26 +1529,28 @@ export class GameManager {
       toast: (m) => this.toast(m),
     });
 
-    // Headlights on all cars (reuse pre-allocated buffer & throttle when not driving)
+    // Headlights on visible cars only (reuse pre-allocated buffer & throttle when not driving)
     this._headlightFrame++;
-    if (driving || this._headlightFrame % 2 === 0) {
+    if (driving || this._headlightFrame % 4 === 0) {
       const buf = this._allCarsBuffer;
       buf.length = 0;
       const vmCars = this.vehicleManager.cars;
-      for (let i = 0; i < vmCars.length; i++) buf.push(vmCars[i]);
+      for (let i = 0; i < vmCars.length; i++) {
+        if (vmCars[i].visible || vmCars[i] === driving) buf.push(vmCars[i]);
+      }
       if (this.trafficManager) {
-        const ai = this.trafficManager.ai;
-        for (let i = 0; i < ai.length; i++) buf.push(ai[i].c);
-        const ai2 = this.trafficManager.ai2;
-        for (let i = 0; i < ai2.length; i++) buf.push(ai2[i].c);
-        const buses = this.trafficManager.buses;
-        for (let i = 0; i < buses.length; i++) buf.push(buses[i].c);
-        const fc = this.trafficManager.flyoverCars;
-        if (fc) for (let i = 0; i < fc.length; i++) buf.push(fc[i].c);
-        const ic = this.trafficManager.interchangeCars;
-        if (ic) for (let i = 0; i < ic.length; i++) buf.push(ic[i].c);
-        const tc = this.trafficManager.tollCars;
-        if (tc) for (let i = 0; i < tc.length; i++) buf.push(tc[i].c);
+        const pushVis = (arr) => {
+          if (!arr) return;
+          for (let i = 0; i < arr.length; i++) {
+            if (arr[i].c.visible) buf.push(arr[i].c);
+          }
+        };
+        pushVis(this.trafficManager.ai);
+        pushVis(this.trafficManager.ai2);
+        pushVis(this.trafficManager.buses);
+        pushVis(this.trafficManager.flyoverCars);
+        pushVis(this.trafficManager.interchangeCars);
+        pushVis(this.trafficManager.tollCars);
       }
       this.vehicleManager.carController.updateHeadlights(driving, buf, P.t);
     }
