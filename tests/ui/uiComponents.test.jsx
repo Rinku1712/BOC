@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { VehicleDashboard } from '@/ui/vehicle-dashboard/VehicleDashboard';
 import { GameButton } from '@/ui/components/GameButton';
