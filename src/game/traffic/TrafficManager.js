@@ -45,7 +45,7 @@ export class TrafficManager {
   }
 
   initAmbientTraffic() {
-    const AT = ['hatch', 'sedan', 'suv', 'sport', 'auto', 'bus', 'sportbike', 'van'];
+    const AT = ['hatch', 'sedan', 'suv', 'sport', 'auto', 'hrgreen', 'sportbike', 'van'];
     for (let k = 0; k < 8; k++) {
       const dir = k % 2 ? -1 : 1;
       const x = -120 + Math.floor(k / 2) * 70 + (dir > 0 ? 0 : 28);
@@ -55,7 +55,7 @@ export class TrafficManager {
     }
 
     const LN = [-88, 88, 132];
-    const T2 = ['hatch', 'sedan', 'suv', 'auto', 'bike', 'sportbike', 'scooter', 'bus', 'citybus', 'truck', 'container', 'van', 'premium'];
+    const T2 = ['hatch', 'sedan', 'suv', 'auto', 'bike', 'sportbike', 'scooter', 'hrgreen', 'ebus', 'truck', 'container', 'van', 'premium'];
     LN.forEach((zc, li) => {
       [1, -1].forEach((dir) => {
         for (let k = 0; k < 4; k++) {
@@ -93,7 +93,7 @@ export class TrafficManager {
   initFlyoverTraffic() {
     const types = ['sedan', 'suv', 'hatch', 'premium', 'sport', 'van', 'truck', 'bus', 'sportbike'];
     PANIPAT_FLYOVERS.forEach((fo, fi) => {
-      if (fo.rampStart === fo.deckStart || fo.deckEnd === fo.rampEnd) return;
+      if (fo.openStartCap || fo.rampStart === fo.deckStart || fo.deckEnd === fo.rampEnd) return;
       const spanStart = fo.rampStart - 6;
       const spanEnd = fo.rampEnd + 6;
       const isMainExp = fo.id === 'haryana_elevated_main';
@@ -124,10 +124,12 @@ export class TrafficManager {
 
     // Interchange Loop Cars driving smoothly up Barsat North Slip Ramp -> Elevated Expressway -> Barsat South Exit Ramp
     const icLoopPts = [
-      [416, -21],
-      [297.4, -21],
-      [297.4, 21],
-      [416, 21],
+      [414, -21],
+      [320, -21],
+      [297.4, -18],
+      [297.4, 18],
+      [320, 21],
+      [414, 21],
     ];
     [
       { type: 'suv', k: 0, sp: 10.5 },
@@ -184,7 +186,7 @@ export class TrafficManager {
 
   getTollActiveVehicles() {
     const tollZList = [-355, -685, 690];
-    return this.tollCars
+    const list = this.tollCars
       .filter((tc) => tollZList.some((tz) => Math.abs(tc.z - tz) < 14))
       .map((tc) => ({
         active: true,
@@ -192,19 +194,26 @@ export class TrafficManager {
         z: tc.z,
         mesh: tc.c,
       }));
+    for (let i = 0; i < this.buses.length; i++) {
+      const b = this.buses[i].c;
+      if (tollZList.some((tz) => Math.abs(b.position.z - tz) < 16)) {
+        list.push({ active: true, x: b.position.x, z: b.position.z, mesh: b });
+      }
+    }
+    return list;
   }
 
   initScheduledBuses() {
-    const busNames = ['अस्पताल', 'उत्तर स्टेशन', 'घरोंडा e-BUS', 'सेवाह एक्सप्रेस'];
-    const busTypes = ['ebus', 'ebus', 'ebus', 'bus'];
-    const busColors = [0x2ea043, 0x2ea043, 0x2ea043, 0xc0392b];
+    const busNames = ['अस्पताल', 'करनाल इंटरसिटी', 'घरोंडा e-BUS', 'सोनीपत एक्सप्रेस'];
+    const busTypes = ['ebus', 'hrgreen', 'ebus', 'hrgreen'];
+    const busColors = [0x2ea043, 0x15803d, 0x2ea043, 0x15803d];
     busColors.forEach((c, i) => {
       const bx = 207 + i * 7;
       const bus = createCarMesh(busTypes[i], bx, -26, 0, c);
       this.scene.add(bus);
 
       const far = i % 2 ? -150 : 50;
-      const tex = createSignTexture('शहर सेवा ' + (i + 1) + ' → ' + busNames[i], 512, 94, '#c0392b', '#fff', 50);
+      const tex = createSignTexture('शहर सेवा ' + (i + 1) + ' → ' + busNames[i], 512, 94, i % 2 ? '#15803d' : '#c0392b', '#fff', 46);
       const signMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(6, 1.1),
         new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
@@ -217,6 +226,7 @@ export class TrafficManager {
         i,
         bx,
         bz: -26,
+        label: busNames[i],
         route: [
           [bx, -26],
           [bx, -12],
@@ -228,6 +238,7 @@ export class TrafficManager {
         t: 6 + i * 12,
         dw: 22,
         h: 0,
+        curSp: 0,
         pax: [
           this.npcManager.spawnStationPassenger(bx + 2.5, -14, bx + 1.5, -23, 0),
           this.npcManager.spawnStationPassenger(bx + 3, -15, bx + 1.6, -23.5, 0),
@@ -235,13 +246,13 @@ export class TrafficManager {
       });
     });
 
-    // Sewah Bus Stand Fleet (6 Haryana Roadways & Private buses continuously serving bays 1-6)
+    // Sewah Bus Stand Fleet (Green Haryana Roadways & City Buses continuously serving bays 1-6)
     for (let i = 0; i < 6; i++) {
       const bayX = 92 + i * 11;
       const bayZ = 474;
-      const isRoadways = i % 3 !== 2;
-      const bType = isRoadways ? (i % 2 === 0 ? 'bus' : 'citybus') : 'privatebus';
-      const bCol = isRoadways ? (i % 2 === 0 ? 0x0ea5e9 : 0xf2f2ee) : 0xeae6dc;
+      const isGreenHr = i % 2 === 0;
+      const bType = isGreenHr ? 'hrgreen' : i % 3 === 1 ? 'bus' : 'privatebus';
+      const bCol = isGreenHr ? 0x15803d : i % 3 === 1 ? 0x0ea5e9 : 0xeae6dc;
       const bus = createCarMesh(bType, bayX, bayZ, Math.PI, bCol);
       this.scene.add(bus);
 
@@ -268,12 +279,14 @@ export class TrafficManager {
         bx: bayX,
         bz: bayZ,
         isSewah: true,
+        label: 'Sewah Express',
         route,
         k: 0,
         s: 'dwell',
         t: 4 + i * 7,
         dw: 18,
         h: Math.PI,
+        curSp: 0,
         pax: [
           this.npcManager.spawnStationPassenger(bayX - 1.5, 480, bayX - 1.2, 474, 0),
           this.npcManager.spawnStationPassenger(bayX + 1.5, 480, bayX + 1.2, 474, 0),
@@ -281,45 +294,85 @@ export class TrafficManager {
       });
     }
 
-    // Karnal City & Sonipat Inter-City Haryana Roadways Express Buses
+    // 3 Dedicated Inter-City Green Haryana Roadways Routes connecting Panipat <-> Karnal <-> Sonipat
     [
       {
+        label: 'Panipat ↔ Karnal NH-44 Green Express',
         bx: 185,
         bz: -1160,
         h: 0,
+        sp: 12.5,
         route: [
           [185, -1160],
           [185, -1145],
-          [295, -1145],
-          [295, -860],
+          [120, -1145],
           [120, -860],
+          [-116, -860],
+          [-116, -580],
+          [-116, -230],
+          [-116, 44],
+          [0, 44],
+          [0, 460],
+          [82, 460],
+          [82, 474],
         ],
       },
       {
+        label: 'Panipat ↔ Sonipat NH-44 Green Express',
         bx: -118,
         bz: 1164,
         h: Math.PI,
+        sp: 12.5,
         route: [
           [-118, 1164],
           [-118, 1145],
           [-80, 1145],
           [-80, 1040],
-          [100, 1040],
+          [4, 1040],
+          [4, 840],
+          [4, 460],
+          [71, 460],
+          [71, 474],
+        ],
+      },
+      {
+        label: 'Karnal ↔ Sonipat Expressway Green Deluxe',
+        bx: 196,
+        bz: -1160,
+        h: 0,
+        sp: 14,
+        route: [
+          [196, -1160],
+          [196, -1145],
+          [292, -1145],
+          [292, -260],
+          [292, 0],
+          [335, 6],
+          [292, 12],
+          [292, 1040],
+          [-76, 1040],
+          [-76, 1145],
+          [-107, 1145],
+          [-107, 1164],
         ],
       },
     ].forEach((rb, idx) => {
-      const bus = createCarMesh('bus', rb.bx, rb.bz, rb.h, idx === 0 ? 0x0ea5e9 : 0xf2f2ee);
+      const bus = createCarMesh('hrgreen', rb.bx, rb.bz, rb.h, 0x15803d);
       this.scene.add(bus);
       this.buses.push({
         c: bus,
-        i: 7 + idx,
+        i: 10 + idx,
         bx: rb.bx,
         bz: rb.bz,
         isSewah: true,
+        isIntercity: true,
+        label: rb.label,
+        sp: rb.sp,
+        curSp: 0,
         route: rb.route,
         k: 0,
         s: 'dwell',
-        t: 5 + idx * 6,
+        t: 5 + idx * 5,
         dw: 14,
         h: rb.h,
         pax: [
@@ -402,10 +455,22 @@ export class TrafficManager {
   update(dt, { player, drivingCar, ewLight, barClosed, toast }) {
     const cullSq = Math.max(210, this.vehicleCullDist) ** 2;
 
+    const triggerAiHorn = (vehMeta, mesh) => {
+      if ((vehMeta._hornCd || 0) > 0 || !mesh.visible || !this.audioSystem?.playHorn) return;
+      const dx = mesh.position.x - player.x;
+      const dz = mesh.position.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 85) return;
+      vehMeta._hornCd = 6.5 + this.rnd() * 4.5;
+      const pan = Math.max(-0.8, Math.min(0.8, dx / 45));
+      this.audioSystem.playHorn(mesh.userData?.type || 'car', dist, pan, false);
+    };
+
     // AI 1 on z = 44 (never despawn/hide right in front of the player)
     const aiArr = this.ai;
     for (let i = 0; i < aiArr.length; i++) {
       const a = aiArr[i];
+      if (a._hornCd > 0) a._hornCd -= dt;
       const dSqCur = (a.c.position.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
       if ((i % 10) / 10 >= this.trafficDensity) {
         if (!a.c.visible || dSqCur > 145 * 145) {
@@ -413,8 +478,9 @@ export class TrafficManager {
           continue;
         }
       }
-      let tgt = 9;
-      if (dSqCur < cullSq) {
+      if (a.impactPause > 0) a.impactPause = Math.max(0, a.impactPause - dt);
+      let tgt = a.impactPause > 0 ? 0 : 9;
+      if (dSqCur < cullSq && tgt > 0) {
         const xb = a.dir > 0 ? -166 : -143;
         const dB = (xb - a.x) * a.dir;
         if (barClosed && dB > -0.5 && dB < 30) tgt = Math.min(tgt, Math.max(0, dB - 2) * 0.5);
@@ -427,12 +493,22 @@ export class TrafficManager {
           const b = aiArr[j];
           if (b !== a && b.dir === a.dir && b.c.visible) {
             const g = (b.x - a.x) * a.dir;
-            if (g > 0 && g < 14) tgt = Math.min(tgt, Math.max(0, g - 8) * 0.8);
+            const minGap = ((a.c.userData?.T?.l || 4.4) + (b.c.userData?.T?.l || 4.4)) * 0.5 + 3.2;
+            if (g > 0 && g < minGap + 8) tgt = Math.min(tgt, Math.max(0, g - minGap) * 0.9);
+          }
+        }
+        if (drivingCar && Math.abs(drivingCar.position.y || 0) < 2.2) {
+          const dx = (drivingCar.position.x - a.x) * a.dir;
+          const dz = Math.abs(drivingCar.position.z - a.c.position.z);
+          if (dx > 0 && dx < 14 && dz < 3.1) {
+            tgt = Math.min(tgt, Math.max(0, dx - 6.5) * 0.8);
+            if (dx < 11) triggerAiHorn(a, a.c);
           }
         }
       }
 
-      a.v += (tgt - a.v) * Math.min(1, dt * 2.5);
+      const aiAccel = tgt < a.v ? 4.2 : 2.2;
+      a.v += (tgt - a.v) * Math.min(1, dt * aiAccel);
       a.x += a.dir * a.v * dt;
       if (a.x > 240) a.x = -230;
       if (a.x < -230) a.x = 240;
@@ -446,6 +522,7 @@ export class TrafficManager {
     const ai2Arr = this.ai2;
     for (let i = 0; i < ai2Arr.length; i++) {
       const a = ai2Arr[i];
+      if (a._hornCd > 0) a._hornCd -= dt;
       const dSqCur = (a.x - player.x) ** 2 + (a.z - player.z) ** 2;
       if ((i % 10) / 10 >= dens) {
         if (!a.c.visible || dSqCur > 145 * 145) {
@@ -453,8 +530,9 @@ export class TrafficManager {
           continue;
         }
       }
-      let tg = a.sp * (rush ? 0.6 : 1);
-      if (dSqCur < cullSq) {
+      if (a.impactPause > 0) a.impactPause = Math.max(0, a.impactPause - dt);
+      let tg = a.impactPause > 0 ? 0 : a.sp * (rush ? 0.6 : 1);
+      if (dSqCur < cullSq && tg > 0) {
         for (let k = -1; k <= 1; k += 2) {
           const xi = k * 88;
           const dL = (xi - a.dir * 8 - a.x) * a.dir;
@@ -464,16 +542,21 @@ export class TrafficManager {
           const b = ai2Arr[j];
           if (b !== a && b.dir === a.dir && b.z === a.z && b.c.visible) {
             const g = (b.x - a.x) * a.dir;
-            if (g > 0 && g < 14) tg = Math.min(tg, Math.max(0, g - 8) * 0.8);
+            const minGap = ((a.c.userData?.T?.l || 4.4) + (b.c.userData?.T?.l || 4.4)) * 0.5 + 3.0;
+            if (g > 0 && g < minGap + 8) tg = Math.min(tg, Math.max(0, g - minGap) * 0.85);
           }
         }
-        if (drivingCar) {
+        if (drivingCar && Math.abs(drivingCar.position.y || 0) < 2.2) {
           const dx = (drivingCar.position.x - a.x) * a.dir;
           const dz = Math.abs(drivingCar.position.z - a.z);
-          if (dx > 0 && dx < 12 && dz < 3) tg = Math.min(tg, Math.max(0, dx - 6) * 0.7);
+          if (dx > 0 && dx < 14 && dz < 3.1) {
+            tg = Math.min(tg, Math.max(0, dx - 6.5) * 0.75);
+            if (dx < 11) triggerAiHorn(a, a.c);
+          }
         }
       }
-      a.v += (tg - a.v) * Math.min(1, dt * 2.5);
+      const ai2Accel = tg < a.v ? 4.2 : 2.2;
+      a.v += (tg - a.v) * Math.min(1, dt * ai2Accel);
       a.x += a.dir * a.v * dt;
       const minX = a.minX !== undefined ? a.minX : -130;
       const mxx = a.maxX !== undefined ? a.maxX : a.z > 100 ? 110 : a.z > 0 ? 138 : 165;
@@ -483,16 +566,20 @@ export class TrafficManager {
       a.c.visible = (a.x - player.x) ** 2 + (a.z - player.z) ** 2 <= cullSq;
     }
 
-    // Scheduled buses
+    // Scheduled buses (smooth braking & steering, obstacle yield, Green Haryana Roadways intercity service)
     this.buses.forEach((b) => {
+      if (b._hornCd > 0) b._hornCd -= dt;
+      if (b.impactPause > 0) b.impactPause = Math.max(0, b.impactPause - dt);
       if (b.s === 'dwell') {
         b.t -= dt;
+        b.curSp = 0;
         if (b.t <= 0) {
           b.s = 'go';
           b.k = 1;
         }
       } else if (b.s === 'turn') {
         b.t -= dt;
+        b.curSp = 0;
         if (b.t <= 0) {
           b.s = 'back';
           b.k = b.route.length - 2;
@@ -503,27 +590,50 @@ export class TrafficManager {
         const dz = tg[1] - b.c.position.z;
         const d = Math.hypot(dx, dz);
         const df = normalizeAngle(Math.atan2(dx, dz) - b.h);
-        b.h += Math.max(-2 * dt, Math.min(2 * dt, df));
-        const sp = 8 * Math.max(0, Math.cos(df));
-        if (d > 0.8) {
-          b.c.position.x += Math.sin(b.h) * sp * dt;
-          b.c.position.z += Math.cos(b.h) * sp * dt;
+        b.h += Math.max(-2.1 * dt, Math.min(2.1 * dt, df));
+        const cruise = b.sp || 8.5;
+        let tgtBusSp = b.impactPause > 0 ? 0 : cruise * Math.max(0.25, Math.cos(df));
+
+        if (drivingCar && b.c.visible && Math.abs((drivingCar.position.y || 0) - (b.c.position.y || 0)) < 2.2) {
+          const fx = Math.sin(b.h);
+          const fz = Math.cos(b.h);
+          const rx = drivingCar.position.x - b.c.position.x;
+          const rz = drivingCar.position.z - b.c.position.z;
+          const ahead = rx * fx + rz * fz;
+          const lat = Math.abs(rx * fz - rz * fx);
+          if (ahead > 2.5 && ahead < 15 && lat < 3.4) {
+            tgtBusSp = Math.min(tgtBusSp, Math.max(0, ahead - 7.5) * 0.9);
+            if (ahead < 12) triggerAiHorn(b, b.c);
+          }
+        }
+        b.curSp = (b.curSp || 0) + (tgtBusSp - (b.curSp || 0)) * Math.min(1, dt * 3.4);
+
+        if (d > 1.0) {
+          b.c.position.x += Math.sin(b.h) * b.curSp * dt;
+          b.c.position.z += Math.cos(b.h) * b.curSp * dt;
         } else if (b.s === 'go') {
           b.k++;
           if (b.k >= b.route.length) {
             b.s = 'turn';
             b.t = 6;
+            const dPlayer = Math.hypot(player.x - b.c.position.x, player.z - b.c.position.z);
+            this.audioSystem?.playAirBrake?.(dPlayer);
           }
         } else {
           b.k--;
           if (b.k < 0) {
             b.s = 'dwell';
             b.t = b.dw;
-            if (Math.hypot(player.x - b.bx, player.z - (b.bz ?? -26)) < 90) {
+            b.curSp = 0;
+            const dPlayer = Math.hypot(player.x - b.bx, player.z - (b.bz ?? -26));
+            this.audioSystem?.playAirBrake?.(dPlayer);
+            if (dPlayer < 95) {
               toast(
-                b.isSewah
-                  ? `Sewah Bus Stand: Bay ${b.i - 3} bus arrived`
-                  : `Announcement: City Service ${b.i + 1} now at bay ${b.i + 1}`
+                b.isIntercity
+                  ? `Haryana Roadways (Green): ${b.label} arrived`
+                  : b.isSewah
+                    ? `Sewah Bus Stand: Bay ${b.i - 3} bus arrived`
+                    : `Announcement: City Service ${b.i + 1} now at bay ${b.i + 1}`
               );
               this.audioSystem.ding();
             }
@@ -644,6 +754,22 @@ export class TrafficManager {
       if (!approachingAny && tc.boothPause < 0) {
         tc.boothPause = 0;
       }
+      if (tc.impactPause > 0) {
+        tc.impactPause = Math.max(0, tc.impactPause - dt);
+        tgtSp = 0;
+      }
+      // Toll lane vehicle spacing + yield for player car
+      for (let oj = 0; oj < this.tollCars.length; oj++) {
+        const ot = this.tollCars[oj];
+        if (ot === tc || ot.dir !== tc.dir || Math.abs(ot.x - tc.x) > 1.8) continue;
+        const g = (ot.z - tc.z) * tc.dir;
+        if (g > 0 && g < 15) tgtSp = Math.min(tgtSp, Math.max(0, g - 8.5) * 0.85);
+      }
+      if (drivingCar && Math.abs((drivingCar.position.y || 0)) < 2.2 && Math.abs(drivingCar.position.x - tc.x) < 2.8) {
+        const gapP = (drivingCar.position.z - tc.z) * tc.dir;
+        if (gapP > 0 && gapP < 15) tgtSp = Math.min(tgtSp, Math.max(0, gapP - 7.5) * 0.85);
+      }
+
       tc.v += (tgtSp - tc.v) * Math.min(1, dt * 3.2);
       tc.z += tc.dir * tc.v * dt;
       if (tc.z < tc.minZ) tc.z = tc.maxZ;
@@ -652,7 +778,7 @@ export class TrafficManager {
       tc.c.visible = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2 <= cullSq;
     }
 
-    // Hit checks & vehicle bumps when driving (height-aware, zero per-frame array allocations)
+    // Hit checks & vehicle bumps when driving (oriented hull capsules, tangential slide, suspension impulse, zero snap)
     if (drivingCar) {
       const u = drivingCar.userData;
       const carY = drivingCar.position.y || 0;
@@ -674,38 +800,113 @@ export class TrafficManager {
             g.rotation.x = -Math.PI / 2;
             g.position.x += fx * Math.min(3, sp * 0.15);
             g.position.z += fz * Math.min(3, sp * 0.15);
-            u.v *= 0.6;
+            u.v *= 0.65;
             this.triggerIncident(player, g.position.x, g.position.z, n.fatal, n, toast);
           }
         }
       }
 
-      if (sp >= 1) {
-        const bumpCar = (o) => {
+      if (sp >= 0.4) {
+        const w1 = (u.T?.w || 1.9) * 0.48;
+        const l1 = Math.max(0, (u.T?.l || 4.2) * 0.46 - w1);
+        const h1 = u.h ?? drivingCar.rotation.y;
+        const fx1 = Math.sin(h1);
+        const fz1 = Math.cos(h1);
+
+        const bumpCar = (o, oppMeta = null) => {
           if (!o || o === drivingCar || !o.visible) return;
           if (Math.abs(carY - (o.position.y || 0)) > 2.2) return;
-          const dx = drivingCar.position.x - o.position.x;
-          const dz = drivingCar.position.z - o.position.z;
-          const d = Math.hypot(dx, dz);
-          if (d < 3.4 && d > 0.01) {
-            drivingCar.position.x += (dx / d) * (3.4 - d);
-            drivingCar.position.z += (dz / d) * (3.4 - d);
+          const ou = o.userData;
+          const w2 = (ou?.T?.w || 1.9) * 0.48;
+          const l2 = Math.max(0, (ou?.T?.l || 4.2) * 0.46 - w2);
+          const minSum = w1 + w2;
+          // Fast broadphase reject using bounding radii
+          const approxX = drivingCar.position.x - o.position.x;
+          const approxZ = drivingCar.position.z - o.position.z;
+          const maxReach = l1 + l2 + minSum + 0.5;
+          if (approxX * approxX + approxZ * approxZ > maxReach * maxReach) return;
+
+          const h2 = ou?.h ?? o.rotation.y ?? 0;
+          const fx2 = Math.sin(h2);
+          const fz2 = Math.cos(h2);
+
+          // Continuous segment-capsule distance along opponent centerline (zero gaps along long bus/truck sides)
+          let bestPen = 0;
+          let bestNx = 0;
+          let bestNz = 0;
+          const ox = o.position.x;
+          const oz = o.position.z;
+          for (let s1 = -1; s1 <= 1; s1 += 1) {
+            const p1x = drivingCar.position.x + fx1 * l1 * s1;
+            const p1z = drivingCar.position.z + fz1 * l1 * s1;
+            const tProj = Math.max(-l2, Math.min(l2, (p1x - ox) * fx2 + (p1z - oz) * fz2));
+            const c2x = ox + fx2 * tProj;
+            const c2z = oz + fz2 * tProj;
+            const dx = p1x - c2x;
+            const dz = p1z - c2z;
+            const d = Math.hypot(dx, dz);
+            if (d < minSum && d > 0.001) {
+              const pen = minSum - d;
+              if (pen > bestPen) {
+                bestPen = pen;
+                bestNx = dx / d;
+                bestNz = dz / d;
+              }
+            }
+          }
+
+          if (bestPen > 0) {
+            // Smooth depenetration without teleport snaps
+            const push = Math.min(bestPen + 0.02, 0.85);
+            drivingCar.position.x += bestNx * push;
+            drivingCar.position.z += bestNz * push;
             player.x = drivingCar.position.x;
             player.z = drivingCar.position.z;
-            if (Math.abs(u.v) > 6) {
-              toast('Collision!');
-              u.cond = Math.max(15, u.cond - Math.min(18, Math.round(Math.abs(u.v) * 0.8)));
+
+            // Directional impact projection: preserve tangential slide on scrapes; slow naturally on head-on
+            const oppSp = oppMeta?.v ?? ou?.v ?? 0;
+            const vx = fx1 * u.v;
+            const vz = fz1 * u.v;
+            const ovx = oppMeta?.dir !== undefined ? oppMeta.dir * oppSp : fx2 * oppSp;
+            const ovz = oppMeta?.dir !== undefined ? 0 : fz2 * oppSp;
+            const relVn = (vx - ovx) * bestNx + (vz - ovz) * bestNz;
+
+            if (relVn < -0.25) {
+              const headAlignment = Math.abs(fx1 * bestNx + fz1 * bestNz);
+              const impactMag = Math.abs(relVn);
+              // Decelerate along normal + slight damped rebound only on genuine head-on hits
+              const dampen = Math.max(0.18, 1 - headAlignment * 0.72);
+              if (headAlignment > 0.65 && impactMag > 6.5) {
+                u.v = -Math.sign(u.v || 1) * Math.min(2.6, impactMag * 0.22);
+              } else {
+                u.v *= dampen;
+              }
+              // Feed natural suspension pitch & roll rock into VehicleController
+              u.suspPitchV = (u.suspPitchV || 0) - Math.sign(u.v || 1) * Math.min(0.65, impactMag * 0.04);
+              const sideSign = Math.sign(fx1 * bestNz - fz1 * bestNx);
+              u.suspRollV = (u.suspRollV || 0) + sideSign * Math.min(0.45, impactMag * 0.03);
+
+              if (oppMeta) {
+                oppMeta.impactPause = Math.max(oppMeta.impactPause || 0, 1.5);
+                if (typeof oppMeta.v === 'number') oppMeta.v *= 0.35;
+              }
+
+              if ((u.bumpCooldown || 0) <= 0 && impactMag > 5.5) {
+                u.bumpCooldown = 0.65;
+                toast('Collision!');
+                u.cond = Math.max(15, u.cond - Math.min(14, Math.round(impactMag * 0.6)));
+              }
             }
-            u.v *= -0.35;
           }
         };
+
         for (let k = 0; k < this.vehicleManager.cars.length; k++) bumpCar(this.vehicleManager.cars[k]);
-        for (let k = 0; k < this.ai.length; k++) bumpCar(this.ai[k].c);
-        for (let k = 0; k < this.ai2.length; k++) bumpCar(this.ai2[k].c);
-        for (let k = 0; k < this.buses.length; k++) bumpCar(this.buses[k].c);
+        for (let k = 0; k < this.ai.length; k++) bumpCar(this.ai[k].c, this.ai[k]);
+        for (let k = 0; k < this.ai2.length; k++) bumpCar(this.ai2[k].c, this.ai2[k]);
+        for (let k = 0; k < this.buses.length; k++) bumpCar(this.buses[k].c, this.buses[k]);
         for (let k = 0; k < this.flyoverCars.length; k++) bumpCar(this.flyoverCars[k].c);
         for (let k = 0; k < this.interchangeCars.length; k++) bumpCar(this.interchangeCars[k].c);
-        for (let k = 0; k < this.tollCars.length; k++) bumpCar(this.tollCars[k].c);
+        for (let k = 0; k < this.tollCars.length; k++) bumpCar(this.tollCars[k].c, this.tollCars[k]);
       }
     }
 

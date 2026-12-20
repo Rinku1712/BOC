@@ -121,8 +121,19 @@ export function buildWaterAndRiver(scene, collisionSystem, npcManager, lampMat) 
   }
 
   // Temple structure on ghat (z=145 keeps 2m+ clear south of z=132 road edge at z=137)
+  // Pedestrian-only sandstone bollards & precinct walls block vehicles from entering Ghat stairs or Temple
   scene.add(makeMesh(new THREE.BoxGeometry(10, 1, 10), makeMat(0xe8d9b8), 90, 0.5, 145));
-  collisionSystem.addBox(90, 145, 10, 10, 60);
+  collisionSystem.addBox(90, 145, 10.6, 10.6, 60);
+  for (let bz = 119; bz <= 161; bz += 3.0) {
+    scene.add(makeMesh(new THREE.CylinderGeometry(0.16, 0.2, 1.0, 8), saff, 94.4, 0.5, bz));
+    collisionSystem.addBox(94.4, bz, 1.2, 2.6, 60, { vehicleOnly: true });
+  }
+  [97, 101, 105, 109].forEach((bx) => {
+    scene.add(makeMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.95, 8), saff, bx, 0.5, 117.5));
+    collisionSystem.addBox(bx, 117.5, 3.4, 1.2, 60, { vehicleOnly: true });
+    scene.add(makeMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.95, 8), saff, bx, 0.5, 162.5));
+    collisionSystem.addBox(bx, 162.5, 3.4, 1.2, 60, { vehicleOnly: true });
+  });
   [
     [-3, -3],
     [3, -3],

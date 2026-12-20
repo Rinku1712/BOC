@@ -202,10 +202,23 @@ export function buildCityDistrictAndAirport(scene, collisionSystem, interactionS
     callbacks.addSeat(bx + 1, -9.2, Math.PI, 0.5, '[E] Sit on waiting bench');
   }
 
-  // Mandir (Spine Road)
+  // Mandir (Spine Road) — Solid temple plinth & pedestrian-only sandstone courtyard perimeter (blocks all vehicles)
   addBox(219, 40, 10, 10, 1.2, 0xe8d9b8);
   const cream = makeMat(0xf0d9b5);
   const saff = makeMat(0xe9a04a);
+  const sandstone = makeMat(0xc28550);
+  // Temple precinct low compound walls (North, East, West) + South pedestrian-only entry bollards
+  addBox(219, 34.4, 13.6, 0.45, 1.15, 0xd9a86c);
+  addBox(212.4, 40, 0.45, 11.6, 1.15, 0xd9a86c);
+  addBox(225.6, 40, 0.45, 11.6, 1.15, 0xd9a86c);
+  addBox(214.6, 45.8, 4.4, 0.45, 1.15, 0xd9a86c);
+  addBox(223.4, 45.8, 4.4, 0.45, 1.15, 0xd9a86c);
+  // Pedestrian-accessible stone steps & anti-vehicle bollards across front temple gate (z = 45.8)
+  scene.add(makeMesh(new THREE.BoxGeometry(3.8, 0.35, 1.2), sandstone, 219, 0.18, 45.5));
+  [217.5, 219, 220.5].forEach((bx) => {
+    scene.add(makeMesh(new THREE.CylinderGeometry(0.16, 0.2, 0.95, 8), sandstone, bx, 0.48, 46.5));
+    collisionSystem.addBox(bx, 46.5, 0.9, 0.9, 60, { vehicleOnly: true });
+  });
   [
     [-3, -3],
     [3, -3],

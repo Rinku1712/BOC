@@ -18,12 +18,13 @@ import { RailwaySystem } from '@/game/traffic/RailwaySystem';
 import { buildRegionalCities, REGIONAL_ROAD_SEGMENTS } from '@/game/world/buildings/RegionalCitiesBuilder';
 import { createAllTollPlazas, createKarnalTollPlaza, getTollFeeForVehicle, KARNAL_TOLL_POS } from '@/game/world/landmarks/TollPlazaBuilder';
 import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
+import { VehicleController } from '@/game/vehicles/VehicleController';
 import { VehicleManager } from '@/game/vehicles/VehicleManager';
 import { SHOWROOM_CATALOG } from '@/game/data/vehicles/showroomCatalog';
 import { buildDealerships } from '@/game/world/landmarks/DealershipBuilder';
 import { createArjunRig } from '@/game/player/PlayerController';
 import { animatePlayerRig } from '@/game/player/PlayerAnimation';
-import { AudioSystem } from '@/game/systems/AudioSystem';
+import { AudioSystem, HORN_PROFILES, resolveHornClass } from '@/game/systems/AudioSystem';
 import { DayNightSystem } from '@/game/systems/DayNightSystem';
 import { PerformanceSystem, resolveEffectiveProfile } from '@/game/systems/PerformanceSystem';
 import { WorldStreamingSystem } from '@/game/systems/WorldStreamingSystem';
@@ -31,6 +32,7 @@ import { createSignTexture } from '@/utils/proceduralTextures';
 import { createPersonRig, NPCManager } from '@/game/npcs/NPCManager';
 import { buildExpandedLandmarks } from '@/game/world/landmarks/ExpandedLandmarksBuilder';
 import { buildCityDistrictAndAirport } from '@/game/world/buildings/CityDistrictBuilder';
+import { buildWaterAndRiver } from '@/game/world/water/WaterAndRiverBuilder';
 import { TrafficManager } from '@/game/traffic/TrafficManager';
 import { TrafficSignals } from '@/game/traffic/TrafficSignals';
 import { ChallanSystem } from '@/game/systems/ChallanSystem';
@@ -950,5 +952,157 @@ describe('Game Core Systems', () => {
     expect(tm.interchangeCars.length).toBeGreaterThanOrEqual(2);
     tm.update(0.25, { player: createInitialPlayerState(), drivingCar: null, ewLight: 'G', barClosed: false, toast: () => { } });
     expect(tm.interchangeCars.some((ic) => ic.y > 0)).toBe(true);
+  });
+
+  it('operates Green Haryana Roadways intercity buses, capsule collision physics without snapping, diverse NPC avoidance, and 3-city markets & greenery', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const vm = new VehicleManager(scene);
+    const audio = new AudioSystem();
+    const vc = new VehicleController(scene);
+
+    // 1. Green Haryana Roadways bus model + sculpted car mesh + suspension physics
+    const greenBus = createCarMesh('hrgreen', 0, 0, 0);
+    expect(greenBus.userData.T.category).toBe('bus');
+    expect(greenBus.userData.T.livery).toBe('hrgreen');
+    expect(greenBus.userData.doorPivot).toBeDefined();
+
+    const sedan = createCarMesh('sedan', 10, 10, 0);
+    expect(sedan.children.length).toBeGreaterThan(28);
+    sedan.userData.v = 16;
+    vc.stepDriving(sedan, 0.05, {
+      keys: { KeyD: true },
+      joy: { x: 0, y: 0 },
+      player: createInitialPlayerState(),
+      cameraSystem: { yaw: 0 },
+      audioSystem: audio,
+      collisionSystem: cs,
+    });
+    expect(sedan.userData.suspPitch).toBeDefined();
+    expect(sedan.userData.suspRoll).not.toBe(0);
+
+    // 2. Oriented capsule collision physics: glancing sideswipe decelerates smoothly without sudden reverse snap
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const intercityGreen = tm.buses.filter((b) => b.isIntercity && b.c.userData.type === 'hrgreen');
+    expect(intercityGreen.length).toBe(3);
+
+    const parkedBus = createCarMesh('hrgreen', 300, 300, 0);
+    parkedBus.visible = true;
+    vm.cars.push(parkedBus);
+    const scrapeCar = createCarMesh('sedan', 301.9, 300, 0);
+    scrapeCar.visible = true;
+    scrapeCar.userData.v = 10;
+    const pState = createInitialPlayerState();
+    tm.update(0.05, { player: pState, drivingCar: scrapeCar, ewLight: 'G', barClosed: false, toast: () => { } });
+    // Glancing contact pushes car cleanly outside width without reversing velocity negative!
+    expect(scrapeCar.position.x).toBeGreaterThan(301.9);
+    expect(scrapeCar.userData.v).toBeGreaterThanOrEqual(0);
+
+    // 3. Connected Railway Network + Turnouts + OHE electrification
+    const railSys = new RailwaySystem(scene, cs, nm, audio);
+    expect(railSys.trains.length).toBe(6);
+    expect(scene.children.some((c) => c.isInstancedMesh && c.count > 40)).toBe(true);
+
+    // 4. Haryanvi pagri / kid / elder NPCs + vehicle & wall avoidance
+    const haryanviNpc = createPersonRig(scene, 0xe5a93c, null, 0xb98462, 0, { role: 'haryanvi', elder: true });
+    const kidNpc = createPersonRig(scene, 0x2980b9, null, 0xb98462, 0, { role: 'kid' });
+    expect(haryanviNpc.g.scale.y).toBeCloseTo(0.96, 2);
+    expect(kidNpc.g.scale.y).toBeCloseTo(0.72, 2);
+
+    const nearNpcRes = nm.update(0.05, 0, 0, { drivingCar: scrapeCar, collisionSystem: cs });
+    expect(nearNpcRes === null || typeof nearNpcRes.k === 'string').toBe(true);
+
+    // 5. Distinct Karnal & Sonipat markets, residential houses, bus stops & greenery
+    const reg = buildRegionalCities({ scene, collisionSystem: cs, npcManager: nm, callbacks: {} });
+    expect(reg.karnalGroup.children.length).toBeGreaterThan(150);
+    expect(reg.sonipatGroup.children.length).toBeGreaterThan(150);
+    expect(reg.highwayGroup.children.length).toBeGreaterThan(20);
+  });
+
+  it('implements multi-bus audio mixer, realistic horns, nostalgic music engine, smooth 3-city flyover interchange, house clearance & temple vehicle blocks', () => {
+    // 1. Horn classes, distance attenuation, 6-channel volume settings & nostalgic AudioSystem resilience
+    expect(resolveHornClass('sedan')).toBe('car');
+    expect(resolveHornClass('sportbike')).toBe('bike');
+    expect(resolveHornClass('hrgreen')).toBe('bus');
+    expect(resolveHornClass('container')).toBe('truck');
+    expect(HORN_PROFILES.truck.freqs[0]).toBeLessThan(HORN_PROFILES.bus.freqs[0]);
+    expect(HORN_PROFILES.bus.freqs[0]).toBeLessThan(HORN_PROFILES.car.freqs[0]);
+    expect(HORN_PROFILES.car.freqs[0]).toBeLessThan(HORN_PROFILES.bike.freqs[0]);
+
+    const defSet = loadSettings();
+    expect(defSet.vehicleVolume).toBeDefined();
+    expect(defSet.hornVolume).toBeDefined();
+    expect(defSet.environmentVolume).toBeDefined();
+    expect(defSet.dialogueVolume).toBeDefined();
+
+    const audio = new AudioSystem();
+    audio.applyVolumes(0.9, 0.6, { vehicleVolume: 0.7, hornVolume: 0.8, environmentVolume: 0.65, dialogueVolume: 0.9 }, false);
+    audio.setMusicMood('emotional');
+    audio.setDialogueDuck(true);
+    expect(audio.duckFactor).toBeLessThan(0.5);
+    expect(audio.playHorn('truck', 120, 0, false)).toBe(false); // Too far (>95m) stays silent
+    audio.updateEnvironment(0.05, { timeMinutes: 1080, isRaining: true, nearMarket: true, nearPark: true, nearStation: true });
+    audio.dispose();
+
+    // 2. Karnal<->Sonipat flyover continuity & flush middle interchange without crossing barriers or deck overlaps
+    const entryRamp = PANIPAT_FLYOVERS.find((f) => f.id === 'panipat_entry_ramp');
+    const exitRamp = PANIPAT_FLYOVERS.find((f) => f.id === 'panipat_exit_ramp');
+    expect(entryRamp.rampStart).toBeGreaterThanOrEqual(300);
+    expect(exitRamp.rampStart).toBeGreaterThanOrEqual(300);
+
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const is = new InteractionSystem();
+    buildEnvironment(scene, cs);
+
+    // Elevated expressway remains 100% passable across entire middle Panipat interchange (-26..+26 at x=295, y=6.8)
+    for (let zTest = -840; zTest <= 820; zTest += 20) {
+      const ySurf = cs.getGroundY(295, zTest, 6.8);
+      if (zTest >= -764 && zTest <= 744) expect(ySurf).toBeCloseTo(6.8, 2);
+      const busTest = createCarMesh('hrgreen', 295, zTest, 0);
+      busTest.position.y = ySurf;
+      expect(cs.resolveVehicle(busTest)).toBe(false);
+    }
+
+    // Driving directly across the ramp merge seam (x=297..305, z=-21) keeps vehicle on y=6.8 with zero drops or barriers
+    for (const mx of [297, 299.8, 300.3, 305, 320]) {
+      expect(cs.getGroundY(mx, -21, 6.8)).toBeCloseTo(6.8, 2);
+      const turnCar = createCarMesh('suv', mx, -21, Math.PI / 2);
+      turnCar.position.y = 6.8;
+      expect(cs.resolveVehicle(turnCar)).toBe(false);
+    }
+
+    // 3. Expanded Barsat shops setback cleanly outside Barsat ramps (no building overlapping z=+-21 or x=416)
+    const expRes = buildExpandedLandmarks({
+      scene,
+      collisionSystem: cs,
+      interactionSystem: is,
+      npcManager: nm,
+      rooms: [],
+      pointLights: [],
+      callbacks: { addSeat: () => { }, openAtm: () => { }, openWardrobe: () => { }, openCustomShop: () => { }, openFood: () => { }, openCinemaTicket: () => { }, watchCinema: () => { }, onParkExercise: () => { } },
+    });
+    expect(expRes.lazyInteriors.length).toBeGreaterThan(5);
+    const rampCheckCar = createCarMesh('sedan', 340, -21, Math.PI / 2);
+    rampCheckCar.position.y = cs.getGroundY(340, -21, 6.0);
+    expect(cs.resolveVehicle(rampCheckCar)).toBe(false);
+
+    // 4. Temples & Pedestrian Ghat/Park Gates block ALL vehicles while allowing pedestrian access!
+    const mockCallbacks = { addSeat: () => { }, openHospital: () => { }, openPolice: () => { }, openFuel: () => { }, openFood: () => { } };
+    const wmMat = new THREE.MeshBasicMaterial();
+    buildCityDistrictAndAirport(scene, cs, is, nm, wmMat, wmMat, mockCallbacks);
+    buildWaterAndRiver(scene, cs, nm, wmMat);
+
+    // Mandir plinth + courtyard (219, 40): blocks vehicles at courtyard/gate, permits walking
+    expect(cs.isBlocked(219, 40, 0, 0.9, true)).toBe(true);
+    expect(cs.isBlocked(219, 46.5, 0, 0.9, true)).toBe(true);
+    expect(cs.isBlocked(219, 48.2, 0, 0.45, false)).toBe(false);
+
+    // River Ghat & Temple (90, 145) + Ghat staircase approach (94.4, 140): blocks vehicles, allows pedestrians
+    expect(cs.isBlocked(90, 145, 0, 1.0, true)).toBe(true);
+    expect(cs.isBlocked(94.4, 140, 0, 0.9, true)).toBe(true);
+    expect(cs.isBlocked(96.5, 140, 0, 0.45, false)).toBe(false);
   });
 });

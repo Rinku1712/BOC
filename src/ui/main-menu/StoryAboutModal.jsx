@@ -46,7 +46,7 @@ export function StoryAboutModal() {
       ['Full Map', formatKeyCode(kb.map)],
       ['Smartphone', formatKeyCode(kb.phone)],
       ['Character & Inventory', formatKeyCode(kb.inventory)],
-      ['Vehicle Paint / Lights', `${formatKeyCode(kb.paint)} / ${formatKeyCode(kb.headlights)}`],
+      ['Vehicle Paint / Lights / Horn', `${formatKeyCode(kb.paint)} / ${formatKeyCode(kb.headlights)} / ${formatKeyCode(kb.horn || 'KeyB')}`],
       ['Camera Distance', formatKeyCode(kb.camera)],
       ['Aircraft Flight', 'W/S Throttle · A/D Turn · Arrows Pitch · Q/E Roll · G Gear · V Cam'],
       ['Pause Menu', 'Esc'],

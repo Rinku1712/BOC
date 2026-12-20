@@ -190,10 +190,77 @@ export class RailwayNetwork {
     this.stationPassengers = {};
 
     this.tracks.forEach((spec) => this.buildTrackGeometry(spec));
+    this.buildSwitchesAndElectrification();
     this.buildSignals();
     this.buildCrossings();
     this.buildTrackGuardColliders();
     this.buildStations();
+  }
+
+  buildSwitchesAndElectrification() {
+    // 1. Visible Turnout Switch Assemblies where Panipat Loop branches into Karnal & Sonipat Mainlines
+    const railMat = makeMat(0xb8c2cc, { metalness: 0.85, roughness: 0.25 });
+    const leverMat = makeMat(0xeab308, { roughness: 0.5 });
+    [
+      { x: -154, z: -182, dir: -1 },
+      { x: -154, z: 312, dir: 1 },
+    ].forEach((sw) => {
+      const turnout = new THREE.Group();
+      const bladeL = makeMesh(new THREE.BoxGeometry(0.14, 0.16, 10), railMat, -0.78, 0.23, sw.z + sw.dir * 4, false);
+      bladeL.rotation.y = sw.dir * 0.08;
+      const bladeR = makeMesh(new THREE.BoxGeometry(0.14, 0.16, 10), railMat, 0.78, 0.23, sw.z + sw.dir * 4, false);
+      bladeR.rotation.y = sw.dir * 0.08;
+      turnout.add(
+        bladeL,
+        bladeR,
+        makeMesh(new THREE.BoxGeometry(3.2, 0.14, 1.4), makeMat(0x272a30), sw.x, 0.16, sw.z, false),
+        makeMesh(new THREE.BoxGeometry(0.28, 0.95, 0.28), leverMat, sw.x - 2.6, 0.48, sw.z, false)
+      );
+      bladeL.position.x = sw.x - 0.72;
+      bladeR.position.x = sw.x + 0.72;
+      this.scene.add(turnout);
+    });
+
+    // 2. Batched Instanced Overhead Electrification (OHE) Masts, Cantilever Arms & Catenary Wires
+    const oheSamples = [];
+    this.tracks.forEach((spec, ti) => {
+      if (ti === 1 || ti === 3) return; // Mount shared double-track portals along inner corridor centerlines
+      const step = spec.isRegional ? 68 : 48;
+      for (let d = 0; d < spec.totalLength; d += step) {
+        const p = spec.sampleClockwise(d);
+        if (spec.isRegional && p.x < -130 && p.z > -200 && p.z < 330) continue;
+        oheSamples.push({ ...p, isRegional: !!spec.isRegional });
+      }
+    });
+    if (oheSamples.length > 0) {
+      const mastMat = makeMat(0x64748b, { metalness: 0.65, roughness: 0.45 });
+      const wireMat = makeMat(0x334155, { metalness: 0.8, roughness: 0.35 });
+      const masts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 6.4, 0.22), mastMat, oheSamples.length);
+      const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.14, 0.14), mastMat, oheSamples.length);
+      const wires = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.05, 50), wireMat, oheSamples.length);
+      const dm = new THREE.Object3D();
+      oheSamples.forEach((p, idx) => {
+        const nx = Math.cos(p.heading);
+        const nz = -Math.sin(p.heading);
+        const mx = p.x - nx * 2.5;
+        const mz = p.z - nz * 2.5;
+        dm.position.set(mx, 3.2, mz);
+        dm.rotation.set(0, p.heading, 0);
+        dm.scale.set(1, 1, 1);
+        dm.updateMatrix();
+        masts.setMatrixAt(idx, dm.matrix);
+
+        dm.position.set(p.x - nx * 0.9, 5.8, p.z - nz * 0.9);
+        dm.updateMatrix();
+        arms.setMatrixAt(idx, dm.matrix);
+
+        dm.position.set(p.x, 5.65, p.z);
+        dm.scale.set(1, 1, p.isRegional ? 1.38 : 0.98);
+        dm.updateMatrix();
+        wires.setMatrixAt(idx, dm.matrix);
+      });
+      this.scene.add(masts, arms, wires);
+    }
   }
 
   buildTrackGuardColliders() {

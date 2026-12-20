@@ -251,7 +251,7 @@ export function SettingsModal() {
             />
           </div>
           <div className="btc-setting-block">
-            <label>Music & Ambience Volume · {Math.round(S.musicVolume * 100)}%</label>
+            <label>Music Volume (Nostalgic Score) · {Math.round(S.musicVolume * 100)}%</label>
             <input
               type="range"
               min="0"
@@ -262,14 +262,47 @@ export function SettingsModal() {
             />
           </div>
           <div className="btc-setting-block">
-            <label>Sound Effects Volume · {Math.round(S.sfxVolume * 100)}%</label>
+            <label>Vehicles & Engines Volume · {Math.round((S.vehicleVolume ?? S.sfxVolume) * 100)}%</label>
             <input
               type="range"
               min="0"
               max="1"
               step="0.05"
-              value={S.sfxVolume}
-              onChange={(e) => update({ sfxVolume: +e.target.value })}
+              value={S.vehicleVolume ?? S.sfxVolume}
+              onChange={(e) => update({ vehicleVolume: +e.target.value })}
+            />
+          </div>
+          <div className="btc-setting-block">
+            <label>Vehicle Horns Volume · {Math.round((S.hornVolume ?? S.sfxVolume) * 100)}%</label>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={S.hornVolume ?? S.sfxVolume}
+              onChange={(e) => update({ hornVolume: +e.target.value })}
+            />
+          </div>
+          <div className="btc-setting-block">
+            <label>Environment & Ambience Volume · {Math.round((S.environmentVolume ?? S.sfxVolume) * 100)}%</label>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={S.environmentVolume ?? S.sfxVolume}
+              onChange={(e) => update({ environmentVolume: +e.target.value })}
+            />
+          </div>
+          <div className="btc-setting-block">
+            <label>Dialogue & Alerts Volume · {Math.round((S.dialogueVolume ?? S.sfxVolume) * 100)}%</label>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={S.dialogueVolume ?? S.sfxVolume}
+              onChange={(e) => update({ dialogueVolume: +e.target.value, sfxVolume: +e.target.value })}
             />
           </div>
           <div className="btc-setting-block">

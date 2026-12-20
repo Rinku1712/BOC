@@ -48,6 +48,8 @@ const ROLE_STYLES = {
   railway: () => ({ shirt: 0xeaf0f6, pants: 0x1d2b44, shoe: 0x181818, hair: 0x181818, vest: 0xea7a1a, cap: 0x1d2b44 }),
   shopkeeper: () => ({ shirt: 0xf4efe4, pants: 0x8a7d6a, shoe: 0x4a3220, hair: 0x444444, tunic: true }),
   delivery: () => ({ shirt: 0xe85a20, pants: 0x202630, shoe: 0x181818, hair: 0x111111, backpack: 0xe85a20, cap: 0xe85a20 }),
+  haryanvi: (c) => ({ shirt: 0xf7f5ee, pants: 0xf2efe6, shoe: 0x6b3e1b, hair: 0x222222, tunic: true, pagri: c || 0xe5a93c, moustache: true }),
+  kid: (c) => ({ shirt: c, pants: 0x1e3a5f, shoe: 0x181818, hair: 0x111111, heightScale: 0.72, backpack: 0xef4444 }),
 };
 
 export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseOffset = 0, options = {}) {
@@ -63,6 +65,7 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
   const st = styleFn(shirtColor);
   const finalPants = pantsColor || st.pants;
   const hairCol = elder ? 0xc2c6cc : st.hair;
+  const hScale = st.heightScale || (elder ? 0.96 : 1.0);
 
   const g = new THREE.Group();
   const shirtM = makeMat(st.shirt);
@@ -107,7 +110,7 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     torso.add(scaledBox(0.32, 0.38, 0.18, makeMat(st.backpack), 0, 0.08, -0.19));
   }
 
-  // Head + Facial detail + Hair/Cap (shared unit geometries)
+  // Head + Facial detail (eyes, nose bridge, eyebrows, optional moustache/pagri) + Hair/Cap
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.76, 0);
   const cranium = makeMesh(getCachedGeo('cranium', () => new THREE.SphereGeometry(0.175, 10, 8)), skinM, 0, 0, 0, true);
@@ -122,13 +125,27 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
   headGroup.add(cranium, hairMesh);
   const eyeGeo = getCachedGeo('eye', () => new THREE.SphereGeometry(0.024, 5, 4));
   const earGeo = getCachedGeo('ear', () => new THREE.SphereGeometry(0.032, 5, 4));
+  const noseGeo = getCachedGeo('nose', () => new THREE.BoxGeometry(0.026, 0.055, 0.032));
+  const browGeo = getCachedGeo('brow', () => new THREE.BoxGeometry(0.044, 0.012, 0.014));
   const eyeMat = makeMat(0x111111);
   [-1, 1].forEach((s) => {
     headGroup.add(
       makeMesh(eyeGeo, eyeMat, s * 0.06, 0.02, 0.155, false),
+      makeMesh(browGeo, makeMat(hairCol), s * 0.06, 0.052, 0.16, false),
       makeMesh(earGeo, skinM, s * 0.165, -0.01, 0, false)
     );
   });
+  headGroup.add(makeMesh(noseGeo, skinM, 0, -0.01, 0.17, false));
+  if (st.moustache || elder) {
+    headGroup.add(makeMesh(getCachedGeo('stache', () => new THREE.BoxGeometry(0.085, 0.018, 0.022)), makeMat(hairCol), 0, -0.048, 0.168, false));
+  }
+  if (st.pagri) {
+    const pagriMat = makeMat(st.pagri, { roughness: 0.75 });
+    headGroup.add(
+      makeMesh(getCachedGeo('pagriBase', () => new THREE.CylinderGeometry(0.205, 0.195, 0.13, 10)), pagriMat, 0, 0.09, 0, false),
+      makeMesh(getCachedGeo('pagriCrown', () => new THREE.SphereGeometry(0.195, 10, 6)), pagriMat, 0, 0.14, 0, false)
+    );
+  }
   if (st.cap) {
     headGroup.add(
       makeMesh(getCachedGeo('cap', () => new THREE.CylinderGeometry(0.17, 0.18, 0.09, 10)), makeMat(st.cap), 0, 0.13, 0, false),
@@ -203,6 +220,13 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     leftLeg.hip,
     rightLeg.hip
   );
+  if (elder && !usingPhone) {
+    const cane = makeMesh(getCachedGeo('cane', () => new THREE.CylinderGeometry(0.018, 0.016, 0.88, 6)), makeMat(0x6b4423), 0, -0.42, 0.22, false);
+    rightArm.el.add(cane);
+  }
+  if (hScale !== 1.0) {
+    g.scale.set(hScale, hScale, hScale);
+  }
   scene.add(g);
 
   return {
@@ -309,15 +333,17 @@ export class NPCManager {
     for (let i = 0; i < 3; i++) this.addDistrictWalker(205, -135, 233, -135);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(205, -118, 233, -118);
 
-    // Karnal City pedestrians (Kunjpura Market, Mall Road, Karna Lake Park, Karnal Bus Stand)
-    for (let i = 0; i < 3; i++) this.addDistrictWalker(-95, -953, 95, -953);
+    // Karnal City pedestrians (Kunjpura Market, Mall Road, Karna Lake Park, Karnal Bus Stand & Sec 7 Colony)
+    for (let i = 0; i < 4; i++) this.addDistrictWalker(-95, -953, 105, -953);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(-182, -1025, -182, -975);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(168, -1158, 202, -1158);
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(236, -1135, 236, -885);
 
-    // Sonipat City pedestrians (Murthal Hub, Atlas Market, Subhash Chowk, Sonipat Bus Stand)
-    for (let i = 0; i < 3; i++) this.addDistrictWalker(-60, 947, 155, 947);
+    // Sonipat City pedestrians (Murthal Hub, Atlas Market, Subhash Chowk, Sonipat Bus Stand & Sec 14 Colony)
+    for (let i = 0; i < 4; i++) this.addDistrictWalker(-60, 947, 155, 947);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(40, 825, 72, 825);
     for (let i = 0; i < 2; i++) this.addDistrictWalker(-132, 1158, -104, 1158);
+    for (let i = 0; i < 3; i++) this.addDistrictWalker(244, 880, 244, 1125);
   }
 
   addMandiWalker(x0, x1, z, carry) {
@@ -467,12 +493,45 @@ export class NPCManager {
     return this._hittableCache;
   }
 
-  update(dt, playerX, playerZ) {
+  update(dt, playerX, playerZ, extra = {}) {
     const t = performance.now() / 1000;
     this.frameCounter++;
     const cullSq = this.npcCullDist * this.npcCullDist;
     const nearAnimSq = 42 * 42;
+    const { drivingCar = null, collisionSystem = null } = extra;
     let nearNpc = null;
+
+    const avoidVehiclesAndWalls = (walker, curX, curZ, vxDir, vzDir) => {
+      let ax = curX;
+      let az = curZ;
+      if (drivingCar) {
+        const dx = ax - drivingCar.position.x;
+        const dz = az - drivingCar.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 6.2 && d > 0.05) {
+          // Step aside laterally onto the footpath clear of moving vehicles
+          const push = Math.min(2.4, (6.2 - d) * 0.5);
+          ax += (dx / d) * push;
+          az += (dz / d) * push;
+        }
+      }
+      if (collisionSystem?.resolveEntity) {
+        const probe = { x: ax, y: 0, z: az, h: walker.h || 0 };
+        if (collisionSystem.resolveEntity(probe, 0.45, false) && Math.hypot(probe.x - ax, probe.z - az) > 0.08) {
+          ax = probe.x;
+          az = probe.z;
+          walker._wallFlip = (walker._wallFlip || 0) + dt;
+          if (walker._wallFlip > 0.35) {
+            walker.d = walker.d !== undefined ? -walker.d : walker.dir ? -walker.dir : 1;
+            if (walker.dir !== undefined) walker.dir = walker.d;
+            walker._wallFlip = 0;
+          }
+        } else {
+          walker._wallFlip = 0;
+        }
+      }
+      return [ax, az, Math.atan2(vxDir, vzDir)];
+    };
 
     const peopleLen = this.people.length || 1;
     for (let i = 0; i < this.people.length; i++) {
@@ -515,12 +574,13 @@ export class NPCManager {
 
       p.pos += p.dir * (p.speed || 1.4) * dt;
       if (Math.abs(p.pos) > 120) p.dir *= -1;
-      const px = p.ax ? p.pos : p.line;
-      const pz = p.ax ? p.line : p.pos;
-      const dSq = (px - playerX) ** 2 + (pz - playerZ) ** 2;
+      const rawPx = p.ax ? p.pos : p.line;
+      const rawPz = p.ax ? p.line : p.pos;
+      const dSq = (rawPx - playerX) ** 2 + (rawPz - playerZ) ** 2;
       g.visible = dSq <= cullSq;
       if (!g.visible) continue;
 
+      const [px, pz] = avoidVehiclesAndWalls(p, rawPx, rawPz, p.ax ? p.dir : 0, p.ax ? 0 : p.dir);
       g.position.set(px, 0, pz);
       g.rotation.y = p.ax ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
       if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
@@ -547,7 +607,8 @@ export class NPCManager {
       w.o.g.visible = dSq <= cullSq;
       if (!w.o.g.visible) continue;
 
-      w.o.g.position.set(w.x, 0, w.z);
+      const [wxM, wzM] = avoidVehiclesAndWalls(w, w.x, w.z, w.d, 0);
+      w.o.g.position.set(wxM, 0, wzM);
       w.o.g.rotation.y = w.d > 0 ? Math.PI / 2 : -Math.PI / 2;
       if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
         animateWalkPose(w.o, t, 1);
@@ -571,12 +632,27 @@ export class NPCManager {
         w.d *= -1;
         w.t = Math.max(0, Math.min(1, w.t));
       }
-      const wx = w.x0 + (w.x1 - w.x0) * w.t;
-      const wz = w.z0 + (w.z1 - w.z0) * w.t;
-      const dSq = (wx - playerX) ** 2 + (wz - playerZ) ** 2;
+      const rawWx = w.x0 + (w.x1 - w.x0) * w.t;
+      const rawWz = w.z0 + (w.z1 - w.z0) * w.t;
+      const dSq = (rawWx - playerX) ** 2 + (rawWz - playerZ) ** 2;
       w.o.g.visible = dSq <= cullSq;
       if (!w.o.g.visible) continue;
 
+      // Personal-space spread from nearby fellow pedestrians + vehicle/wall avoidance
+      let sepX = rawWx;
+      let sepZ = rawWz;
+      for (let j = i + 1; j < Math.min(distLen, i + 6); j++) {
+        const peer = this.districtWalkers[j];
+        if (!peer.o.g.visible) continue;
+        const pdx = sepX - peer.o.g.position.x;
+        const pdz = sepZ - peer.o.g.position.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.02 && pd < 0.85) {
+          sepX += (pdx / pd) * (0.85 - pd) * 0.45;
+          sepZ += (pdz / pd) * (0.85 - pd) * 0.45;
+        }
+      }
+      const [wx, wz] = avoidVehiclesAndWalls(w, sepX, sepZ, (w.x1 - w.x0) * w.d, (w.z1 - w.z0) * w.d);
       w.o.g.position.set(wx, 0, wz);
       w.o.g.rotation.y = Math.atan2((w.x1 - w.x0) * w.d, (w.z1 - w.z0) * w.d);
       if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {

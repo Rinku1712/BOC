@@ -49,19 +49,20 @@ export const PANIPAT_FLYOVERS = [
       [16, 26],
     ],
   },
-  // Panipat Barsat Road Elevated Slip Ramps (North & South shoulders -> merge directly onto Expressway deck)
+  // Panipat Barsat Road Elevated Slip Ramps (flush at East edge x=300.2 -> merge directly onto Expressway deck without Z-fighting overlap)
   {
     id: 'panipat_entry_ramp',
     name: 'Panipat North Barsat Interchange Ramp',
     axis: 'x',
     crossCenter: -21,
     halfWidth: 4.5,
-    rampStart: 290,
-    deckStart: 290,
+    rampStart: 300.2,
+    deckStart: 300.2,
     deckEnd: 324,
     rampEnd: 410,
     deckHeight: 6.8,
     pillarPositions: [326, 344, 376], // strictly clear of x=360 ground cross-road
+    openStartCap: true,
   },
   {
     id: 'panipat_exit_ramp',
@@ -69,12 +70,13 @@ export const PANIPAT_FLYOVERS = [
     axis: 'x',
     crossCenter: 21,
     halfWidth: 4.5,
-    rampStart: 290,
-    deckStart: 290,
+    rampStart: 300.2,
+    deckStart: 300.2,
     deckEnd: 324,
     rampEnd: 410,
     deckHeight: 6.8,
     pillarPositions: [326, 344, 376], // strictly clear of x=360 ground cross-road
+    openStartCap: true,
   },
 ];
 
@@ -82,14 +84,20 @@ export function evaluateFlyoverAt(f, x, z) {
   const along = f.axis === 'x' ? x : z;
   const cross = f.axis === 'x' ? z : x;
   if (Math.abs(cross - f.crossCenter) > f.halfWidth) return null;
-  if (along < f.rampStart || along > f.rampEnd) return null;
+  const minAlong = f.openStartCap ? f.rampStart - 0.6 : f.rampStart;
+  if (along < minAlong || along > f.rampEnd) return null;
 
   let y = f.deckHeight;
   let slope = 0;
   if (along < f.deckStart) {
-    const t = (along - f.rampStart) / (f.deckStart - f.rampStart);
-    y = t * f.deckHeight;
-    slope = f.deckHeight / (f.deckStart - f.rampStart);
+    if (f.deckStart <= f.rampStart + 0.01) {
+      y = f.deckHeight;
+      slope = 0;
+    } else {
+      const t = (along - f.rampStart) / (f.deckStart - f.rampStart);
+      y = t * f.deckHeight;
+      slope = f.deckHeight / (f.deckStart - f.rampStart);
+    }
   } else if (along > f.deckEnd) {
     const t = 1 - (along - f.deckEnd) / (f.rampEnd - f.deckEnd);
     y = t * f.deckHeight;

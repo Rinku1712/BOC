@@ -77,7 +77,7 @@ export const PHONE_GREETINGS = {
   sharma: ['Namaste beta, dukaan khuli hai. Kuch chahiye toh aa jao.'],
 };
 
-export const PEDESTRIAN_COLORS = [0xc0392b, 0x2980b9, 0x27ae60, 0x8e44ad, 0xd9822b, 0x456990, 0xb8336a];
+export const PEDESTRIAN_COLORS = [0xc0392b, 0x2980b9, 0x27ae60, 0x8e44ad, 0xd9822b, 0x456990, 0xb8336a, 0x0f766e, 0xd97706, 0x1e3a8a];
 export const SKIN_TONES = [0xb98462, 0x8d5a3b, 0xd4a37a, 0xa5703f];
 
 export const NPC_ROLES = [
@@ -88,4 +88,6 @@ export const NPC_ROLES = [
   'student',
   'delivery',
   'shopkeeper',
+  'haryanvi',
+  'kid',
 ];

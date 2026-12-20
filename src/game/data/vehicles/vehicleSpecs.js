@@ -13,6 +13,7 @@ export const CAR_TYPES = {
   advbike: { label: 'Adventure Tourer', category: 'bike', w: 0.88, l: 2.24, h: 0.96, sp: 32, ac: 20, c: 0xc29b61 },
   sportbike: { label: 'Sports Bike', category: 'bike', w: 0.82, l: 2.15, h: 0.85, sp: 38, ac: 24, c: 0xd8343a },
   bus: { label: 'Haryana Roadways Bus', category: 'bus', w: 2.55, l: 9.8, h: 2.55, sp: 20, ac: 7, c: 0xc0392b, livery: 'roadways' },
+  hrgreen: { label: 'Haryana Roadways (Green)', category: 'bus', w: 2.54, l: 10.2, h: 2.6, sp: 24, ac: 10, c: 0x15803d, livery: 'hrgreen' },
   ebus: { label: 'Panipat e-Bus', category: 'bus', w: 2.52, l: 9.6, h: 2.55, sp: 22, ac: 10, c: 0x2ea043, livery: 'ebus' },
   citybus: { label: 'Panipat City Bus', category: 'bus', w: 2.5, l: 9.2, h: 2.45, sp: 21, ac: 8, c: 0x1f6b7a, livery: 'city' },
   privatebus: { label: 'Tourist Coach', category: 'bus', w: 2.55, l: 10.2, h: 2.65, sp: 22, ac: 8, c: 0xeae6dc, livery: 'private' },

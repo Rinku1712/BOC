@@ -352,7 +352,7 @@ export class GameManager {
     this.audio.applyVolumes(
       this.settings.masterVolume,
       this.settings.musicVolume,
-      this.settings.sfxVolume,
+      this.settings,
       this.paused
     );
 
@@ -542,10 +542,14 @@ export class GameManager {
     this.audio.applyVolumes(
       this.settings.masterVolume,
       this.settings.musicVolume,
-      this.settings.sfxVolume,
+      this.settings,
       this.paused
     );
-    this.audio.setCarEngine(!paused && !!this.vehicleManager?.drivingCar, this.vehicleManager?.drivingCar?.userData.v || 0);
+    this.audio.setCarEngine(
+      !paused && !!this.vehicleManager?.drivingCar,
+      this.vehicleManager?.drivingCar?.userData.v || 0,
+      this.vehicleManager?.drivingCar?.userData?.T?.category || 'car'
+    );
     this.audio.setCraftSound(
       !paused && (!!this.vehicleManager?.sailingBoat || (!!this.vehicleManager?.flyingPlane && this.vehicleManager.flyingPlane.eng)),
       55
@@ -1132,6 +1136,10 @@ export class GameManager {
       this.emitSnapshot(true);
     }
 
+    if (e.code === (kb.horn || 'KeyB') && !e.repeat && this.vehicleManager?.drivingCar) {
+      this.audio.playHorn(this.vehicleManager.drivingCar.userData?.type || 'car', 0, 0, true);
+    }
+
     if (e.code === kb.interact && !e.repeat) {
       this.interact();
     }
@@ -1490,7 +1498,11 @@ export class GameManager {
     clampPlayerToWorld(P);
 
     // NPCs, wildlife, signals, trains, traffic
-    this.nearNpc = this.npcManager?.update(dt, P.x, P.z) || null;
+    this.nearNpc =
+      this.npcManager?.update(dt, P.x, P.z, {
+        drivingCar: driving,
+        collisionSystem: this.collisionSystem,
+      }) || null;
     this.wildlifeManager?.update(dt, P.x, P.z);
     this.trafficSignals?.update(dt);
     this.railwaySystem?.update(dt, {
@@ -1592,6 +1604,31 @@ export class GameManager {
         if (ev) this.triggerIncomingCall(ev);
       }
     }
+
+    // Contextual Nostalgic Music Mood, Dialogue Ducking & Spatial Environmental Audio
+    const nearMarket =
+      Math.hypot(P.x - 60, P.z - -152) < 60 ||
+      (P.x > 315 && P.x < 485 && Math.abs(P.z) < 48) ||
+      (P.z > -1010 && P.z < -915 && Math.abs(P.x) < 110) ||
+      (P.z > 900 && P.z < 990 && Math.abs(P.x) < 190);
+    const nearPark =
+      Math.hypot(P.x - 395, P.z - -225) < 75 ||
+      Math.hypot(P.x - -205, P.z - -1000) < 65 ||
+      Math.hypot(P.x - 170, P.z - 140) < 80;
+    const railTel = this.railwaySystem?.getRailwayTelemetry?.(P.x, P.z);
+    const nearStation = !!(railTel && railTel.nearestStationDist < 55);
+    const isSunsetOrNight = P.t >= 1030 || P.t <= 360;
+    this.audio.setDialogueDuck(!!this.dialogue);
+    this.audio.setMusicMood(this.dialogue || isSunsetOrNight ? 'emotional' : driving && Math.abs(driving.userData.v || 0) > 6 ? 'driving' : 'exploration');
+    this.audio.updateEnvironment(dt, {
+      timeMinutes: P.t,
+      isRaining: !!P.rain,
+      nearMarket,
+      nearPark,
+      nearStation,
+      nearTraffic: !!(driving || Math.abs(P.z) < 180 || Math.abs(P.z - -1000) < 220 || Math.abs(P.z - 1000) < 220),
+      drivingSpeed: driving ? driving.userData.v || 0 : 0,
+    });
 
     // Tutorial progression
     this.stepTutorial(dt);
@@ -1731,8 +1768,7 @@ export class GameManager {
     this.clearCinematicTimers();
     clearTimeout(this.ringTimeout);
     this.dayNightSystem?.dispose?.();
-    this.audio?.setCarEngine(false, 0);
-    this.audio?.setCraftSound(false, 50);
+    this.audio?.dispose?.();
     disposeSceneObject(this.scene);
     this.initialized = false;
   }

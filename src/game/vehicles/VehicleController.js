@@ -64,18 +64,37 @@ export class VehicleController {
       u.fuel = Math.max(0, u.fuel - dt * (0.03 + Math.abs(th) * 0.14));
     }
 
-    u.v += th * T.ac * dt * (th * u.v < 0 ? 2.2 : 1);
-    if (keys.Space) {
-      u.v -= Math.sign(u.v) * Math.min(Math.abs(u.v), 30 * dt);
+    if (u.suspPitch === undefined) {
+      u.suspPitch = 0;
+      u.suspPitchV = 0;
+      u.suspRoll = 0;
+      u.suspRollV = 0;
+      u.bumpCooldown = 0;
     }
-    u.v -= u.v * 0.35 * dt;
+    if (u.bumpCooldown > 0) u.bumpCooldown = Math.max(0, u.bumpCooldown - dt);
+
+    const prevV = u.v;
+    u.v += th * T.ac * dt * (th * u.v < 0 ? 2.1 : 1);
+    if (keys.Space) {
+      // Progressive braking curve (strong bite at speed, smooth stop near zero without sudden snap)
+      const brakeDecel = Math.min(Math.abs(u.v), (24 + Math.abs(u.v) * 0.45) * dt);
+      u.v -= Math.sign(u.v) * brakeDecel;
+    }
+    u.v -= u.v * 0.32 * dt;
     if (!th && !keys.Space) {
-      u.v -= Math.sign(u.v) * Math.min(Math.abs(u.v), 4 * dt);
+      u.v -= Math.sign(u.v) * Math.min(Math.abs(u.v), 3.6 * dt);
     }
     u.v = Math.max(-T.sp * 0.3, Math.min(T.sp, u.v));
     u.gear = this.computeGear(u.v);
 
-    u.h += st * Math.min(1, Math.abs(u.v) / 6) * Math.sign(u.v) * 1.6 * dt;
+    // Longitudinal acceleration for realistic nose-dive / squat suspension
+    const longAccel = (u.v - prevV) / Math.max(0.008, dt);
+
+    // Speed-sensitive steering: nimble at city speed, stable & controlled at highway speeds
+    const speedRatio = Math.min(1, Math.abs(u.v) / Math.max(12, T.sp * 0.65));
+    const steerGain = 1.65 - speedRatio * 0.45;
+    const lowSpeedAuthority = Math.min(1, Math.abs(u.v) / 4.2);
+    u.h += st * lowSpeedAuthority * Math.sign(u.v || 1) * steerGain * dt;
     car.rotation.y = u.h;
 
     // Sub-stepped chassis movement & collision (prevents high-speed tunneling through walls & barriers)
@@ -89,7 +108,8 @@ export class VehicleController {
       car.position.x += stepFx;
       car.position.z += stepFz;
       if (collisionSystem && collisionSystem.resolveVehicle(car)) {
-        u.v *= 0.42;
+        u.v *= 0.62;
+        u.suspPitchV += Math.sign(u.v || 1) * 0.25;
       }
     }
 
@@ -111,11 +131,22 @@ export class VehicleController {
         }
       }
     }
-    car.rotation.x = pitchSlope;
 
-    const leanMax = T.category === 'bike' ? 0.28 : 0.06;
-    const leanFactor = T.category === 'bike' ? 0.012 : 0.003;
-    car.rotation.z = -st * Math.min(leanMax, Math.abs(u.v) * leanFactor);
+    // Damped spring suspension pitch & roll (soft body rock on braking, accelerating, cornering & bumps)
+    const targetSuspPitch = Math.max(-0.065, Math.min(0.065, -longAccel * 0.0022));
+    const leanMax = T.category === 'bike' ? 0.28 : 0.075;
+    const leanFactor = T.category === 'bike' ? 0.012 : 0.0036;
+    const targetSuspRoll = -st * Math.min(leanMax, Math.abs(u.v) * leanFactor);
+
+    const kSpring = T.category === 'bike' ? 52 : 34;
+    const cDamp = T.category === 'bike' ? 11 : 8.5;
+    u.suspPitchV += ((targetSuspPitch - u.suspPitch) * kSpring - u.suspPitchV * cDamp) * dt;
+    u.suspPitch = Math.max(-0.14, Math.min(0.14, u.suspPitch + u.suspPitchV * dt));
+    u.suspRollV += ((targetSuspRoll - u.suspRoll) * kSpring - u.suspRollV * cDamp) * dt;
+    u.suspRoll = Math.max(-0.32, Math.min(0.32, u.suspRoll + u.suspRollV * dt));
+
+    car.rotation.x = pitchSlope + u.suspPitch;
+    car.rotation.z = u.suspRoll;
 
     player.x = car.position.x;
     player.y = car.position.y;
@@ -133,7 +164,7 @@ export class VehicleController {
     const d = normalizeAngle(u.h + Math.PI - cameraSystem.yaw);
     cameraSystem.yaw += d * dt * 1.5;
 
-    audioSystem.setCarEngine(u.eng, u.v);
+    audioSystem.setCarEngine(u.eng, u.v, T.category);
   }
 
   updateHeadlights(drivingCar, allCars, minutesOfDay) {

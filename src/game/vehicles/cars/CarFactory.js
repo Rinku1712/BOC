@@ -100,28 +100,65 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
   const cabinL = isMPV ? T.l * 0.68 : isHatch ? T.l * 0.56 : isSUV ? T.l * 0.62 : T.l * 0.48;
   const cabinZ = isMPV ? -T.l * 0.08 : isHatch ? -T.l * 0.1 : isSUV ? -T.l * 0.12 : -T.l * 0.04;
 
-  // Lower chassis + sculpted hood & trunk
+  // Lower chassis + sculpted sloped hood, recessed front grille, splitter & flared wheel arches
+  const hoodMesh = makeMesh(new THREE.BoxGeometry(T.w * 0.9, bodyH * 0.46, T.l * 0.3), pm, 0, bodyY + bodyH * 0.36, T.l * 0.29);
+  hoodMesh.rotation.x = 0.09;
+  const frontDam = makeMesh(new THREE.BoxGeometry(T.w * 0.96, 0.14, 0.22), trimMat, 0, bodyY - bodyH * 0.44, T.l * 0.48, false);
+  const grilleRecess = makeMesh(new THREE.BoxGeometry(T.w * 0.56, bodyH * 0.42, 0.08), trimMat, 0, bodyY - 0.02, T.l * 0.475, false);
+  const grilleBar = makeMesh(new THREE.BoxGeometry(T.w * 0.48, 0.04, 0.1), chromeMat, 0, bodyY + 0.01, T.l * 0.485, false);
+  const badge = makeMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 8), chromeMat, 0, bodyY + 0.02, T.l * 0.49, false);
+  badge.rotation.x = Math.PI / 2;
+
   g.add(
-    makeMesh(new THREE.BoxGeometry(T.w, bodyH, T.l * 0.94), pm, 0, bodyY, 0),
-    // Front hood bevel
-    makeMesh(new THREE.BoxGeometry(T.w * 0.92, bodyH * 0.5, T.l * 0.28), pm, 0, bodyY + bodyH * 0.35, T.l * 0.28),
-    // Front & Rear bumpers
-    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.2, 0.18), trimMat, 0, bodyY - bodyH * 0.3, T.l * 0.49),
-    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.2, 0.18), trimMat, 0, bodyY - bodyH * 0.3, -T.l * 0.49),
-    // Front grille
-    makeMesh(new THREE.BoxGeometry(T.w * 0.52, bodyH * 0.45, 0.08), isPremium || isSport ? chromeMat : trimMat, 0, bodyY, T.l * 0.48, false)
+    makeMesh(new THREE.BoxGeometry(T.w * 0.96, bodyH * 0.94, T.l * 0.93), pm, 0, bodyY, 0),
+    makeMesh(new THREE.BoxGeometry(T.w * 1.01, bodyH * 0.26, T.l * 0.72), trimMat, 0, bodyY - bodyH * 0.35, 0, false),
+    hoodMesh,
+    frontDam,
+    // Front & Rear contoured bumpers
+    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.18, 0.2), trimMat, 0, bodyY - bodyH * 0.3, T.l * 0.485),
+    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.2, 0.2), trimMat, 0, bodyY - bodyH * 0.3, -T.l * 0.485),
+    grilleRecess,
+    grilleBar,
+    badge
   );
+
+  // Flared Wheel Arch Fenders over all 4 wheel wells (gives crisp realistic car silhouette)
+  const wzArch = T.l * 0.32;
+  const archR = isSUV ? 0.44 : 0.38;
+  [-1, 1].forEach((s) => {
+    [wzArch, -wzArch].forEach((az) => {
+      g.add(
+        makeMesh(
+          new THREE.BoxGeometry(0.09, 0.1, archR * 1.55),
+          trimMat,
+          s * (T.w * 0.49),
+          bodyY - bodyH * 0.04,
+          az,
+          false
+        )
+      );
+    });
+  });
 
   // Rear boot or SUV tail or Sport spoiler
   if (isSport) {
+    const fastbackRear = makeMesh(new THREE.BoxGeometry(T.w * 0.88, bodyH * 0.4, T.l * 0.24), pm, 0, bodyY + bodyH * 0.36, -T.l * 0.34);
+    fastbackRear.rotation.x = -0.14;
     g.add(
-      makeMesh(new THREE.BoxGeometry(T.w * 0.88, 0.06, 0.26), trimMat, 0, bodyY + bodyH * 0.85, -T.l * 0.42, false),
-      makeMesh(new THREE.BoxGeometry(0.08, 0.22, 0.08), trimMat, -T.w * 0.3, bodyY + bodyH * 0.65, -T.l * 0.42, false),
-      makeMesh(new THREE.BoxGeometry(0.08, 0.22, 0.08), trimMat, T.w * 0.3, bodyY + bodyH * 0.65, -T.l * 0.42, false)
+      fastbackRear,
+      makeMesh(new THREE.BoxGeometry(T.w * 0.9, 0.06, 0.26), trimMat, 0, bodyY + bodyH * 0.88, -T.l * 0.43, false),
+      makeMesh(new THREE.BoxGeometry(0.08, 0.22, 0.08), trimMat, -T.w * 0.32, bodyY + bodyH * 0.66, -T.l * 0.43, false),
+      makeMesh(new THREE.BoxGeometry(0.08, 0.22, 0.08), trimMat, T.w * 0.32, bodyY + bodyH * 0.66, -T.l * 0.43, false)
     );
+  } else if (isEV) {
+    const evDeck = makeMesh(new THREE.BoxGeometry(T.w * 0.9, bodyH * 0.38, T.l * 0.25), pm, 0, bodyY + bodyH * 0.36, -T.l * 0.33);
+    evDeck.rotation.x = -0.16;
+    g.add(evDeck);
   } else if (!isHatch && !isSUV) {
-    // Sedan / Premium trunk deck
-    g.add(makeMesh(new THREE.BoxGeometry(T.w * 0.92, bodyH * 0.42, T.l * 0.22), pm, 0, bodyY + bodyH * 0.32, -T.l * 0.34));
+    // Sedan / Premium sculpted trunk deck
+    const trunkDeck = makeMesh(new THREE.BoxGeometry(T.w * 0.92, bodyH * 0.42, T.l * 0.22), pm, 0, bodyY + bodyH * 0.32, -T.l * 0.35);
+    trunkDeck.rotation.x = -0.05;
+    g.add(trunkDeck);
   }
 
   if (isSUV) {
@@ -141,19 +178,34 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
     makeMesh(new THREE.BoxGeometry(T.w * 0.72, 0.38, 0.36), seatMat, 0, bodyY + 0.22, cabinZ - cabinL * 0.32, false)
   );
 
-  // Cabin roof & glass greenhouse
+  // Cabin roof & sculpted sloped windshields + side greenhouse windows
   const roofY = bodyY + bodyH / 2 + cabinH;
+  const cabCenterY = bodyY + bodyH / 2 + cabinH * 0.48;
+  const fWind = makeMesh(new THREE.BoxGeometry(T.w * 0.82, cabinH * 1.12, 0.06), glassMat, 0, cabCenterY, cabinZ + cabinL * 0.46, false);
+  fWind.rotation.x = -0.52;
+  const rWind = makeMesh(new THREE.BoxGeometry(T.w * 0.8, cabinH * 1.06, 0.06), glassMat, 0, cabCenterY, cabinZ - cabinL * 0.45, false);
+  rWind.rotation.x = isSUV || isHatch ? 0.28 : 0.56;
   g.add(
-    makeMesh(new THREE.BoxGeometry(T.w * 0.84, 0.07, cabinL * 0.78), pm, 0, roofY, cabinZ),
-    makeMesh(new THREE.BoxGeometry(T.w * 0.82, cabinH, cabinL * 0.9), glassMat, 0, bodyY + bodyH / 2 + cabinH * 0.48, cabinZ, false)
+    makeMesh(new THREE.BoxGeometry(T.w * 0.82, 0.07, cabinL * 0.72), pm, 0, roofY, cabinZ),
+    // Side window greenhouse
+    makeMesh(new THREE.BoxGeometry(T.w * 0.81, cabinH * 0.92, cabinL * 0.78), glassMat, 0, cabCenterY - 0.01, cabinZ, false),
+    fWind,
+    rWind
   );
-  // Pillars + Side mirrors + Door handles
+  // Slanted A/B/C Pillars + Side mirrors + Chrome door handles & door trim strip
   [-1, 1].forEach((s) => {
+    const aPillar = makeMesh(new THREE.BoxGeometry(0.065, cabinH * 1.14, 0.07), trimMat, s * T.w * 0.4, cabCenterY, cabinZ + cabinL * 0.44, false);
+    aPillar.rotation.x = -0.52;
+    const cPillar = makeMesh(new THREE.BoxGeometry(0.08, cabinH * 1.06, 0.1), pm, s * T.w * 0.4, cabCenterY, cabinZ - cabinL * 0.43, false);
+    cPillar.rotation.x = isSUV || isHatch ? 0.28 : 0.56;
     g.add(
-      makeMesh(new THREE.BoxGeometry(0.07, cabinH, 0.07), pm, s * T.w * 0.4, bodyY + bodyH / 2 + cabinH * 0.48, cabinZ + cabinL * 0.42, false),
-      makeMesh(new THREE.BoxGeometry(0.08, cabinH, 0.09), pm, s * T.w * 0.4, bodyY + bodyH / 2 + cabinH * 0.48, cabinZ - cabinL * 0.42, false),
-      makeMesh(new THREE.BoxGeometry(0.18, 0.1, 0.11), pm, s * (T.w * 0.5 + 0.08), bodyY + bodyH * 0.48, cabinZ + cabinL * 0.36, false),
-      makeMesh(new THREE.BoxGeometry(0.04, 0.04, 0.16), chromeMat, s * (T.w * 0.5 + 0.01), bodyY + 0.08, cabinZ - 0.1, false)
+      aPillar,
+      makeMesh(new THREE.BoxGeometry(0.055, cabinH * 0.94, 0.07), trimMat, s * T.w * 0.41, cabCenterY, cabinZ - 0.02, false),
+      cPillar,
+      makeMesh(new THREE.BoxGeometry(0.18, 0.095, 0.11), pm, s * (T.w * 0.5 + 0.07), bodyY + bodyH * 0.48, cabinZ + cabinL * 0.34, false),
+      makeMesh(new THREE.BoxGeometry(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.5 + 0.01), bodyY + 0.09, cabinZ + 0.12, false),
+      makeMesh(new THREE.BoxGeometry(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.5 + 0.01), bodyY + 0.09, cabinZ - 0.42, false),
+      makeMesh(new THREE.BoxGeometry(0.02, 0.035, T.l * 0.42), trimMat, s * (T.w * 0.49), bodyY - bodyH * 0.12, -0.05, false)
     );
   });
 
@@ -595,9 +647,101 @@ function buildElectricBus(T, pm, hl, bl, indL, indR, revL) {
   return g;
 }
 
+function buildHaryanaRoadwaysGreenBus(T, hl, bl, indL, indR, revL) {
+  const g = new THREE.Group();
+  const tireMat = SHARED_MATS.tire;
+  const rimMat = SHARED_MATS.rim;
+  const darkMat = SHARED_MATS.trim;
+  const glassMat = SHARED_MATS.glass;
+  const greenMat = makeMat(0x15803d, { roughness: 0.32, metalness: 0.35 });
+  const limeStripeMat = makeMat(0xfacc15, { roughness: 0.45 });
+  const whiteMat = makeMat(0xf4f7f5, { roughness: 0.42 });
+  const seatMat = SHARED_MATS.busSeat || (SHARED_MATS.busSeat = makeMat(0x2a4e8c));
+  const halfW = T.w * 0.5;
+  const halfL = T.l * 0.5;
+
+  // Lower deep Haryana emerald green skirt + silver-white upper body + yellow express stripe
+  g.add(
+    makeMesh(new THREE.BoxGeometry(T.w, 0.98, T.l), greenMat, 0, 0.9, 0),
+    makeMesh(new THREE.BoxGeometry(T.w + 0.03, 0.14, T.l + 0.02), limeStripeMat, 0, 1.38, 0, false),
+    makeMesh(new THREE.BoxGeometry(T.w + 0.04, 0.22, T.l * 0.98), darkMat, 0, 0.45, 0, false),
+    // Front & rear lower green contoured bumpers
+    makeMesh(new THREE.BoxGeometry(T.w + 0.06, 0.34, 0.2), greenMat, 0, 0.48, halfL + 0.04),
+    makeMesh(new THREE.BoxGeometry(T.w + 0.06, 0.34, 0.2), greenMat, 0, 0.48, -halfL - 0.04),
+    // Silver-white passenger deck + green header + rooftop luggage/AC pods
+    makeMesh(new THREE.BoxGeometry(T.w, 0.26, T.l), whiteMat, 0, 2.75, 0),
+    makeMesh(new THREE.BoxGeometry(T.w * 0.72, 0.2, T.l * 0.52), greenMat, 0, 2.94, 0.1, false),
+    // Front & rear pillars + blacked-out flush glass surround
+    makeMesh(new THREE.BoxGeometry(T.w * 0.96, 1.36, 0.14), darkMat, 0, 2.02, halfL - 0.04, false),
+    makeMesh(new THREE.BoxGeometry(T.w * 0.88, 1.12, 0.06), glassMat, 0, 2.0, halfL + 0.03, false),
+    makeMesh(new THREE.BoxGeometry(T.w, 1.22, 0.2), greenMat, 0, 2.08, -halfL + 0.1),
+    makeMesh(new THREE.BoxGeometry(0.06, 1.04, T.l * 0.84), glassMat, -halfW + 0.02, 2.08, -0.1, false),
+    makeMesh(new THREE.BoxGeometry(0.06, 1.04, T.l * 0.74), glassMat, halfW - 0.02, 2.08, -0.5, false),
+    // Interior seats, driver & passengers
+    makeMesh(new THREE.BoxGeometry(0.75, 0.52, T.l * 0.66), seatMat, -T.w * 0.28, 1.48, -0.25, false),
+    makeMesh(new THREE.BoxGeometry(0.75, 0.52, T.l * 0.62), seatMat, T.w * 0.28, 1.48, -0.45, false)
+  );
+
+  // Side pillars between window bays
+  for (let i = -3; i <= 3; i++) {
+    g.add(makeMesh(new THREE.BoxGeometry(0.08, 1.08, 0.12), whiteMat, -halfW - 0.01, 2.08, i * 1.15, false));
+    if (i < 3) {
+      g.add(makeMesh(new THREE.BoxGeometry(0.08, 1.08, 0.12), whiteMat, halfW + 0.01, 2.08, i * 1.15 - 0.4, false));
+    }
+  }
+
+  // Haryana Roadways bilingual signage
+  const addCachedLabel = (txt, x, y, z, ry, w, h, bg, fg, px) => {
+    const key = `hrg|${txt}|${bg}|${fg}`;
+    let mat = PLATE_MAT_CACHE.get(key);
+    if (!mat) {
+      const tex = createSignTexture(txt, 512, 72, bg, fg, px);
+      mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      PLATE_MAT_CACHE.set(key, mat);
+    }
+    const m = makeMesh(new THREE.PlaneGeometry(w, h), mat, x, y, z, false);
+    m.rotation.y = ry;
+    g.add(m);
+  };
+  addCachedLabel('हरियाणा रोडवेज · PANIPAT - KARNAL - SONIPAT', 0, 2.58, halfL + 0.06, 0, 2.15, 0.28, '#0b3b1e', '#fde047', 22);
+  addCachedLabel('HARYANA ROADWAYS · इंटरसिटी एक्सप्रेस', -halfW - 0.02, 1.02, 0, -Math.PI / 2, 3.6, 0.38, '#15803d', '#ffffff', 24);
+  addCachedLabel('HARYANA ROADWAYS · इंटरसिटी एक्सप्रेस', halfW + 0.02, 1.02, 0, Math.PI / 2, 3.6, 0.38, '#15803d', '#ffffff', 24);
+
+  // Curbside animated door pivot
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(halfW - 0.02, 0.5, halfL - 1.38);
+  doorPivot.add(
+    makeMesh(new THREE.BoxGeometry(0.08, 1.9, 0.94), greenMat, 0, 0.95, 0.47, false),
+    makeMesh(new THREE.BoxGeometry(0.1, 0.95, 0.72), glassMat, 0, 1.35, 0.47, false)
+  );
+  g.add(doorPivot);
+  g.userData = g.userData || {};
+  g.userData._doorPivot = doorPivot;
+
+  [-1, 1].forEach((a) => {
+    g.add(
+      makeMesh(new THREE.BoxGeometry(0.42, 0.16, 0.08), hl, a * T.w * 0.34, 0.78, halfL + 0.04, false),
+      makeMesh(new THREE.BoxGeometry(0.12, 0.14, 0.08), a > 0 ? indR : indL, a * T.w * 0.45, 0.78, halfL + 0.04, false),
+      makeMesh(new THREE.BoxGeometry(0.36, 0.2, 0.08), bl, a * T.w * 0.34, 0.85, -halfL - 0.03, false),
+      makeMesh(new THREE.BoxGeometry(0.12, 0.12, 0.08), revL, a * T.w * 0.2, 0.85, -halfL - 0.03, false),
+      makeMesh(new THREE.BoxGeometry(0.14, 0.28, 0.1), darkMat, a * (halfW + 0.18), 2.1, halfL - 0.25, false)
+    );
+  });
+
+  [T.l * 0.31, -T.l * 0.29].forEach((wz) => {
+    [-1, 1].forEach((s) => addWheel(g, s * (halfW - 0.05), 0.46, wz, 0.46, 0.3, tireMat, rimMat));
+  });
+  addPlate(g, 0, 0.56, halfL + 0.16, 0, 'HR 06 GV 4401');
+  addPlate(g, 0, 0.56, -halfL - 0.16, Math.PI, 'HR 06 GV 4401');
+  return g;
+}
+
 function buildBus(T, pm, hl, bl, indL, indR, revL) {
   if ((T.livery || 'roadways') === 'roadways') {
     return buildHaryanaRoadwaysBus(T, hl, bl, indL, indR, revL);
+  }
+  if (T.livery === 'hrgreen') {
+    return buildHaryanaRoadwaysGreenBus(T, hl, bl, indL, indR, revL);
   }
   if (T.livery === 'ebus') {
     return buildElectricBus(T, pm, hl, bl, indL, indR, revL);
@@ -746,7 +890,10 @@ function buildTruckOrTractor(type, T, pm, hl, bl) {
 
 export function createCarMesh(type, x, z, heading, paintHex = null) {
   const T = CAR_TYPES[type] || CAR_TYPES.hatch;
-  const pm = makeMat(paintHex !== null ? paintHex : T.c, { roughness: 0.32, metalness: 0.55 });
+  const pm = makeMat(paintHex !== null ? paintHex : T.c, {
+    roughness: T.category === 'car' ? 0.22 : 0.32,
+    metalness: T.category === 'car' ? 0.62 : 0.55,
+  });
   const hl = makeMat(0xfff6d0, { emissive: 0xffeeaa, emissiveIntensity: 0 });
   const bl = makeMat(0x550000, { emissive: 0xff0000, emissiveIntensity: 0.2 });
   const indL = makeMat(0x664000, { emissive: 0xff9f1a, emissiveIntensity: 0 });

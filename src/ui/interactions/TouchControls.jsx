@@ -193,17 +193,30 @@ export function TouchControls() {
               H-Brake
             </button>
             {kind === 'car' && (
-              <button
-                type="button"
-                onTouchStart={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const mode = gameManager.vehicleManager?.carController?.cycleHeadlights?.();
-                  if (mode) gameManager.toast(`Headlights: ${mode}`);
-                }}
-              >
-                Lights
-              </button>
+              <>
+                <button
+                  type="button"
+                  onTouchStart={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const vType = gameManager.vehicleManager?.drivingCar?.userData?.type || 'car';
+                    gameManager.audio?.playHorn?.(vType, 0, 0, true);
+                  }}
+                >
+                  Horn
+                </button>
+                <button
+                  type="button"
+                  onTouchStart={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const mode = gameManager.vehicleManager?.carController?.cycleHeadlights?.();
+                    if (mode) gameManager.toast(`Headlights: ${mode}`);
+                  }}
+                >
+                  Lights
+                </button>
+              </>
             )}
             <button
               type="button"

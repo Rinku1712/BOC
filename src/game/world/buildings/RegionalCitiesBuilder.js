@@ -177,7 +177,7 @@ export function buildRegionalCities({
     const trims = [0x8b4532, 0x2f4f7a, 0x1b6b4a, 0x9a3412];
     const trimHex = trims[idx % trims.length];
 
-    addBoxTo(target, w, h, d, makeMat(wallHex, { bumpMap: pbr.facadeBump, bumpScale: 0.04 }), x, h * 0.5, z, true);
+    addBoxTo(target, w, h, d, makeMat(wallHex, pbr?.facadeBump ? { bumpMap: pbr.facadeBump, bumpScale: 0.04 } : {}), x, h * 0.5, z, true);
     addBoxTo(target, w + 0.25, 0.5, d + 0.25, makeMat(trimHex), x, h + 0.25, z, false, 'detail');
     // Plinth course & roof water tank
     addBoxTo(target, w + 0.14, 0.7, d + 0.14, style === 'village' ? brickMat : makeMat(0x78716c), x, 0.35, z, false, 'detail');
@@ -215,8 +215,19 @@ export function buildRegionalCities({
     addBoxTo(target, w + 0.3, 0.45, d + 0.3, makeMat(roofHex), x, 4.6, z, false, 'detail');
     const frontZ = z + (facingNorth ? -d / 2 - 0.12 : d / 2 + 0.12);
     addBoxTo(target, w * 0.72, 2.2, 0.18, shutterMat, x, 1.25, frontZ, false, 'detail');
+    // Awning canopy + fruit/kirana display crate counter in front of shop
+    addBoxTo(target, w * 0.86, 0.14, 1.5, makeMat(roofHex), x, 2.65, frontZ + (facingNorth ? -0.75 : 0.75), false, 'detail');
+    addBoxTo(target, w * 0.42, 0.72, 0.65, woodMat, x - w * 0.2, 0.36, frontZ + (facingNorth ? -0.85 : 0.85), false, 'detail');
     addSignTo(target, name, x, frontZ + (facingNorth ? -0.1 : 0.1), facingNorth ? Math.PI : 0, signBg, '#ffffff', 3.6, Math.min(w - 0.8, 7), 1.1);
     npcManager?.spawnRolePerson?.('shopkeeper', x + 1.5, 0, frontZ + (facingNorth ? -1.4 : 1.4), facingNorth ? Math.PI : 0);
+  };
+
+  const buildBusStopShelter = (target, x, z, rotY, label, accentHex = '#15803d') => {
+    addBoxTo(target, 7.2, 0.14, 2.2, makeMat(0x64748b), x, 0.07, z, false, 'detail');
+    addBoxTo(target, 6.8, 0.18, 2.4, makeMat(0x15803d), x, 2.85, z, false, 'detail');
+    addBoxTo(target, 6.4, 2.5, 0.16, makeMat(0x1e3a5f), x, 1.35, z + (rotY === 0 ? 1.0 : -1.0), false, 'detail');
+    addBoxTo(target, 4.0, 0.42, 0.6, woodMat, x, 0.35, z + (rotY === 0 ? 0.3 : -0.3), false, 'detail');
+    addSignTo(target, label, x, z + (rotY === 0 ? -1.25 : 1.25), rotY, accentHex, '#fde047', 2.9, 5.4, 0.72);
   };
 
   const buildCityBusStand = (target, x, z, title, accentHex, routeLabel, width = 42) => {
@@ -295,17 +306,40 @@ export function buildRegionalCities({
 
     if (parkTrees.length) {
       const tr = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 3, 6), makeMat(0x5a3d22), parkTrees.length);
-      const lf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.6, 7), makeMat(0x2d6a34), parkTrees.length);
+      const coneCount = Math.ceil(parkTrees.length / 2);
+      const neemCount = Math.floor(parkTrees.length / 2);
+      const lfCone = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.6, 7), makeMat(0x2d6a34), coneCount);
+      const lfNeem = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.25, 1), makeMat(0x3a7d38), Math.max(1, neemCount));
+      const shrubs = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.85, 0), makeMat(0x4a8f3d), parkTrees.length);
+      let ci = 0;
+      let ni = 0;
       parkTrees.forEach(([tx, tz, sc = 1], i) => {
         dm.position.set(tx, 1.5 * sc, tz);
+        dm.rotation.set(0, (i * 1.1) % 6.28, 0);
         dm.scale.setScalar(sc);
         dm.updateMatrix();
         tr.setMatrixAt(i, dm.matrix);
-        dm.position.set(tx, 4.9 * sc, tz);
+
+        if (i % 2 === 1 && ni < neemCount) {
+          dm.position.set(tx, 4.35 * sc, tz);
+          dm.scale.set(sc * 1.16, sc * 0.9, sc * 1.16);
+          dm.updateMatrix();
+          lfNeem.setMatrixAt(ni++, dm.matrix);
+        } else if (ci < coneCount) {
+          dm.position.set(tx, 4.9 * sc, tz);
+          dm.scale.setScalar(sc);
+          dm.updateMatrix();
+          lfCone.setMatrixAt(ci++, dm.matrix);
+        }
+
+        dm.position.set(tx + (i % 2 ? 2.1 : -2.1), 0.55, tz + 1.4);
+        dm.scale.set(sc * 0.9, sc * 0.65, sc * 0.9);
         dm.updateMatrix();
-        lf.setMatrixAt(i, dm.matrix);
+        shrubs.setMatrixAt(i, dm.matrix);
       });
-      target.add(tr, lf);
+      lfCone.count = ci;
+      lfNeem.count = ni;
+      target.add(tr, lfCone, lfNeem, shrubs);
     }
   };
 
@@ -370,16 +404,22 @@ export function buildRegionalCities({
 
   // Kunjpura Commercial Market (z = -942 facing -960 Market Rd, and z = -982 facing South)
   const karnalShops = [
-    [-86, -938, 'KARNAL KIRANA STORE', 0x0f766e],
+    [-86, -938, 'KARNAL KIRANA · किराना स्टोर', 0x0f766e],
     [-40, -938, 'SHARMA SWEETS & HALWAI', 0xb45309],
+    [-16, -938, 'सब्जी मंडी · FRESH VEG & FRUIT', 0x16a34a],
     [34, -938, 'BASMATI MART KARNAL', 0x15803d],
-    [82, -938, 'CITY PHARMA & MEDICAL', 0xdc2626],
+    [60, -938, 'गुप्ता सैलून · BARBER SHOP', 0x0369a1],
+    [84, -938, 'CITY PHARMA & MEDICAL', 0xdc2626],
+    [-84, -990, 'चाय व चाट कॉर्नर · TEA STALL', 0xd97706],
     [-42, -990, 'LIBERTY SHOE EMPORIUM', 0x1d4ed8],
     [34, -990, 'RICE BOWL ELECTRONICS', 0x4338ca],
+    [76, -990, 'KARNAL MOBILE & REPAIR', 0x334155],
   ];
   karnalShops.forEach(([sx, sz, sName, sCol]) => {
-    buildCityShop(karnalGroup, sx, sz, 15, 11, sName, sCol, '#1f2937', sz > -960);
+    buildCityShop(karnalGroup, sx, sz, 15, 11, sName, sCol, '#065f46', sz > -960);
   });
+  buildBusStopShelter(karnalGroup, 14, -1031, 0, 'KARNAL CHOWK BUS STOP · हरियाणा रोडवेज');
+  buildBusStopShelter(karnalGroup, 134, -870, Math.PI, 'KARNAL SEC-12 BUS STOP · करनाल');
 
   // Karnal Residential Houses (Small, Middle-Class 2-3 Floor, Modern Kothis, Rural Outskirts)
   const kPalette = [0xf5efe2, 0xe9d8bc, 0xdce6e0, 0xead5c8];
@@ -388,14 +428,20 @@ export function buildRegionalCities({
     [-34, -1175, 11, 10, 7.8, 'middle'],
     [48, -1175, 12, 10, 10.8, 'kothi'],
     [84, -1175, 10, 9, 5.2, 'small'],
+    [-64, -1222, 11, 9, 5.2, 'small'],
+    [-32, -1222, 12, 10, 8.0, 'middle'],
+    [48, -1222, 11, 9, 7.6, 'middle'],
+    [84, -1222, 12, 10, 10.4, 'kothi'],
     [244, -1175, 12, 10, 8.2, 'middle'],
     [244, -1085, 13, 10, 10.5, 'kothi'],
     [244, -1000, 11, 10, 7.8, 'middle'],
     [244, -912, 10, 9, 5.2, 'small'],
     [244, -818, 11, 9, 4.4, 'village'],
+    [-96, -818, 10, 9, 5.2, 'small'],
     [-62, -792, 10, 9, 4.2, 'village'],
     [42, -820, 11, 10, 8.0, 'middle'],
     [82, -820, 10, 9, 5.4, 'small'],
+    [150, -818, 12, 10, 10.2, 'kothi'],
   ].forEach(([hx, hz, hw, hd, hh, st], i) => buildCityHouse(karnalGroup, hx, hz, hw, hd, hh, i, st, kPalette));
 
   const karnalLamps = [];
@@ -409,6 +455,15 @@ export function buildRegionalCities({
     [-182, -1025, 1.0],
     [160, -835, 1.1],
     [205, -835, 1.0],
+    [-95, -885, 1.0],
+    [-65, -885, 0.95],
+    [35, -885, 1.05],
+    [85, -885, 0.95],
+    [155, -1075, 1.0],
+    [215, -1075, 1.1],
+    [155, -1178, 0.95],
+    [215, -1178, 1.0],
+    [18, -1175, 1.05],
   ];
   populateCityUtilities(karnalGroup, karnalLamps, [-85, -35, 35, 85, 155, 225, 275], -872, kParkTrees);
 
@@ -473,24 +528,35 @@ export function buildRegionalCities({
   const sonipatShops = [
     [-40, 918, 'ATLAS CYCLE & SPORTS', 0x9a3412],
     [45, 918, 'SONIPAT SWEET CORNER', 0xb45309],
+    [130, 918, 'ताज़ा सब्जी · FRESH VEG MARKET', 0x16a34a],
     [-40, 964, 'GUPTA TEXTILES & SAREES', 0x7e22ce],
     [45, 964, 'HARYANA MEDICAL STORE', 0xdc2626],
+    [130, 964, 'मुरथल चाय & पराठा · TEA STALL', 0xd97706],
     [155, 956, 'DELHI ELECTRONICS HUB', 0x1d4ed8],
+    [182, 918, 'KUMAR BARBER · सैलून', 0x0f766e],
     [-232, 985, 'ATLAS AUTO SPARES', 0x334155],
   ];
   sonipatShops.forEach(([sx, sz, sName, sCol]) => {
-    buildCityShop(sonipatGroup, sx, sz, 15, 11, sName, sCol, '#1f2937', sz > 940);
+    buildCityShop(sonipatGroup, sx, sz, 15, 11, sName, sCol, '#7c2d12', sz > 940);
   });
+  buildBusStopShelter(sonipatGroup, -92, 1028, 0, 'SUBHASH CHOWK BUS STOP · सोनीपत', '#9a3412');
+  buildBusStopShelter(sonipatGroup, 14, 852, Math.PI, 'MURTHAL NH-44 BUS STOP · मुरथल', '#15803d');
 
   // Sonipat Residential Houses (distinct brick, mustard, slate-cream Haryana styles)
   const sPalette = [0xf2e4d8, 0xe8cfb6, 0xdfe4ea, 0xe3b89a];
   [
+    [-62, 1090, 10, 9, 5.2, 'small'],
+    [-32, 1090, 11, 10, 7.8, 'middle'],
+    [48, 1090, 12, 10, 10.6, 'kothi'],
+    [145, 1090, 11, 9, 7.8, 'middle'],
     [82, 1178, 12, 10, 10.6, 'kothi'],
     [142, 1178, 11, 10, 8.0, 'middle'],
+    [185, 1178, 11, 9, 5.4, 'small'],
     [252, 1178, 12, 10, 10.8, 'kothi'],
     [252, 1085, 11, 10, 8.0, 'middle'],
     [252, 990, 12, 10, 10.4, 'kothi'],
     [252, 892, 10, 9, 5.4, 'small'],
+    [252, 818, 11, 9, 4.5, 'village'],
     [-38, 1005, 10, 9, 5.2, 'small'],
     [48, 1005, 12, 10, 8.0, 'middle'],
     [-234, 912, 10, 9, 4.3, 'village'],
@@ -510,8 +576,35 @@ export function buildRegionalCities({
     [240, 800, 0.95],
     [190, 1195, 1.1],
     [235, 1195, 1.0],
+    [-55, 865, 0.95],
+    [-25, 865, 1.0],
+    [35, 865, 1.05],
+    [130, 865, 1.0],
+    [182, 1065, 1.05],
+    [230, 1065, 0.95],
+    [-55, 1195, 1.0],
+    [25, 1195, 1.05],
   ];
   populateCityUtilities(sonipatGroup, sonipatLamps, [-55, 25, 130, 185, 240, 275], 1052, sParkTrees);
+
+  // Countryside Haryana Verge Greenery flanking Panipat<->Karnal & Panipat<->Sonipat Highways (safely clear of road/rail shoulders)
+  const hwyTrees = [
+    [-205, -540, 1.1],
+    [-205, -620, 1.0],
+    [-205, -730, 1.15],
+    [18, -510, 1.0],
+    [18, -625, 1.1],
+    [18, -735, 1.0],
+    [325, -480, 1.05],
+    [325, -640, 1.1],
+    [-198, 540, 1.05],
+    [-198, 660, 1.1],
+    [-198, 760, 1.0],
+    [45, 535, 1.0],
+    [45, 650, 1.15],
+    [45, 745, 1.05],
+  ];
+  populateCityUtilities(highwayGroup, [], [], 0, hwyTrees);
 
   return {
     karnalGroup,

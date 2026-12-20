@@ -4,6 +4,15 @@ import { RailwayNetwork } from './RailwayNetwork';
 import { createSignTexture } from '@/utils/proceduralTextures';
 
 const RS_MAT_CACHE = new Map();
+const TRAIN_GEO_CACHE = new Map();
+const getTrainGeo = (key, factory) => {
+  let g = TRAIN_GEO_CACHE.get(key);
+  if (!g) {
+    g = factory();
+    TRAIN_GEO_CACHE.set(key, g);
+  }
+  return g;
+};
 const makeMat = (c, opts = {}) => {
   if (opts.emissive === undefined) {
     const k = `${c}|${opts.roughness ?? 0.7}|${opts.metalness ?? 0}`;
@@ -14,11 +23,13 @@ const makeMat = (c, opts = {}) => {
   }
   return new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...opts });
 };
-const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true) => {
+const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = false) => {
   const o = new THREE.Mesh(g, m);
   o.position.set(x, y, z);
   o.castShadow = sh;
-  o.receiveShadow = true;
+  o.receiveShadow = false;
+  o.matrixAutoUpdate = false;
+  o.updateMatrix();
   return o;
 };
 
@@ -100,48 +111,47 @@ function createLocomotiveMesh(def) {
   const wheelM = makeMat(0x2a2d33, { metalness: 0.7, roughness: 0.35 });
   const headM = makeMat(0xfff6d0, { emissive: 0xffeeaa, emissiveIntensity: 2 });
 
-  // Main chassis & body (length 10.5m)
+  const makeRotatedWheel = (geo, mat, wx, y, wz) => {
+    const w = new THREE.Mesh(geo, mat);
+    w.position.set(wx, y, wz);
+    w.rotation.z = Math.PI / 2;
+    w.matrixAutoUpdate = false;
+    w.updateMatrix();
+    return w;
+  };
+  const makeSideBoard = (mat, sx) => {
+    const b = new THREE.Mesh(getTrainGeo('loco_badge', () => new THREE.PlaneGeometry(2.4, 0.55)), mat);
+    b.position.set(sx, 2.2, 0);
+    b.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    b.matrixAutoUpdate = false;
+    b.updateMatrix();
+    return b;
+  };
+
+  // Main chassis & body (shared cached geometries across all locomotives)
   g.add(
-    makeMesh(new THREE.BoxGeometry(3.05, 0.45, 10.4), darkM, 0, 0.55, 0),
-    makeMesh(new THREE.BoxGeometry(2.95, 2.7, 9.6), bodyM, 0, 2.1, -0.2),
-    // Aerodynamic front nose
-    makeMesh(new THREE.BoxGeometry(2.85, 2.0, 1.2), bodyM, 0, 1.75, 4.9),
-    makeMesh(new THREE.BoxGeometry(2.9, 0.35, 10.2), stripeM, 0, 1.45, 0, false),
-    // Cab windshield
-    makeMesh(new THREE.BoxGeometry(2.5, 0.85, 0.15), glassM, 0, 2.85, 4.65, false),
-    // Roof pantograph / radiator vents
-    makeMesh(new THREE.BoxGeometry(2.1, 0.25, 6.2), darkM, 0, 3.55, -0.4, false),
-    makeMesh(new THREE.BoxGeometry(1.4, 0.45, 1.6), makeMat(0x888d94, { metalness: 0.6 }), 0, 3.85, 2.2, false),
-    // Twin Headlights
-    makeMesh(new THREE.SphereGeometry(0.2, 8, 6), headM, -0.8, 1.35, 5.52, false),
-    makeMesh(new THREE.SphereGeometry(0.2, 8, 6), headM, 0.8, 1.35, 5.52, false),
-    // Front cattle-guard bumper
-    makeMesh(new THREE.BoxGeometry(2.95, 0.35, 0.4), stripeM, 0, 0.45, 5.4)
+    makeMesh(getTrainGeo('loco_chassis', () => new THREE.BoxGeometry(3.05, 0.45, 10.4)), darkM, 0, 0.55, 0),
+    makeMesh(getTrainGeo('loco_body', () => new THREE.BoxGeometry(2.95, 2.7, 9.6)), bodyM, 0, 2.1, -0.2),
+    makeMesh(getTrainGeo('loco_nose', () => new THREE.BoxGeometry(2.85, 2.0, 1.2)), bodyM, 0, 1.75, 4.9),
+    makeMesh(getTrainGeo('loco_stripe', () => new THREE.BoxGeometry(2.9, 0.35, 10.2)), stripeM, 0, 1.45, 0),
+    makeMesh(getTrainGeo('loco_glass', () => new THREE.BoxGeometry(2.5, 0.85, 0.15)), glassM, 0, 2.85, 4.65),
+    makeMesh(getTrainGeo('loco_roof', () => new THREE.BoxGeometry(2.1, 0.25, 6.2)), darkM, 0, 3.55, -0.4),
+    makeMesh(getTrainGeo('loco_vent', () => new THREE.BoxGeometry(1.4, 0.45, 1.6)), makeMat(0x888d94, { metalness: 0.6 }), 0, 3.85, 2.2),
+    makeMesh(getTrainGeo('loco_head', () => new THREE.SphereGeometry(0.2, 8, 6)), headM, -0.8, 1.35, 5.52),
+    makeMesh(getTrainGeo('loco_head', () => new THREE.SphereGeometry(0.2, 8, 6)), headM, 0.8, 1.35, 5.52),
+    makeMesh(getTrainGeo('loco_guard', () => new THREE.BoxGeometry(2.95, 0.35, 0.4)), stripeM, 0, 0.45, 5.4)
   );
 
-  // Bogie Wheels (3 pairs each side)
+  // Bogie Wheels (shared CylinderGeometry)
+  const locoWheelGeo = getTrainGeo('loco_wheel', () => new THREE.CylinderGeometry(0.42, 0.42, 0.2, 10));
   [-3.2, -1.6, 1.6, 3.2].forEach((wz) => {
-    [-1.15, 1.15].forEach((wx) => {
-      const w = makeMesh(new THREE.CylinderGeometry(0.42, 0.42, 0.2, 12), wheelM, wx, 0.42, wz, false);
-      w.rotation.z = Math.PI / 2;
-      g.add(w);
-    });
+    [-1.15, 1.15].forEach((wx) => g.add(makeRotatedWheel(locoWheelGeo, wheelM, wx, 0.42, wz)));
   });
 
   // Indian Railways signboard
   const badgeTex = createSignTexture('भारतीय रेल', 256, 64, '#111419', '#ffd070', 30);
-  [-1.49, 1.49].forEach((sx) => {
-    const b = makeMesh(
-      new THREE.PlaneGeometry(2.4, 0.55),
-      new THREE.MeshBasicMaterial({ map: badgeTex, side: THREE.DoubleSide }),
-      sx,
-      2.2,
-      0,
-      false
-    );
-    b.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    g.add(b);
-  });
+  const badgeMat = new THREE.MeshBasicMaterial({ map: badgeTex, side: THREE.DoubleSide });
+  [-1.49, 1.49].forEach((sx) => g.add(makeSideBoard(badgeMat, sx)));
 
   return g;
 }
@@ -156,29 +166,35 @@ function createCoachMesh(def, isLast) {
   const doorM = makeMat(0x3a404d, { roughness: 0.6 });
   const wheelM = makeMat(0x2a2d33, { metalness: 0.7, roughness: 0.35 });
 
-  // Coach length 11.4m
+  // Coach length 11.4m (shared geometries across all 24 coaches)
   g.add(
-    makeMesh(new THREE.BoxGeometry(3.0, 0.38, 11.2), darkM, 0, 0.52, 0),
-    makeMesh(new THREE.BoxGeometry(2.96, 2.75, 11.2), bodyM, 0, 2.08, 0),
-    makeMesh(new THREE.BoxGeometry(2.75, 0.24, 11.0), roofM, 0, 3.56, 0, false),
-    makeMesh(new THREE.BoxGeometry(3.0, 0.25, 11.22), stripeM, 0, 1.3, 0, false)
+    makeMesh(getTrainGeo('coach_chassis', () => new THREE.BoxGeometry(3.0, 0.38, 11.2)), darkM, 0, 0.52, 0),
+    makeMesh(getTrainGeo('coach_body', () => new THREE.BoxGeometry(2.96, 2.75, 11.2)), bodyM, 0, 2.08, 0),
+    makeMesh(getTrainGeo('coach_roof', () => new THREE.BoxGeometry(2.75, 0.24, 11.0)), roofM, 0, 3.56, 0),
+    makeMesh(getTrainGeo('coach_stripe', () => new THREE.BoxGeometry(3.0, 0.25, 11.22)), stripeM, 0, 1.3, 0)
   );
 
   // Side passenger windows (5 per side) & doors (2 ends per side)
+  const winGeo = getTrainGeo('coach_win', () => new THREE.BoxGeometry(0.05, 0.78, 1.25));
+  const doorGeo = getTrainGeo('coach_door', () => new THREE.BoxGeometry(0.06, 2.1, 0.95));
   [-1.49, 1.49].forEach((sx) => {
     for (let i = -2; i <= 2; i++) {
-      g.add(makeMesh(new THREE.BoxGeometry(0.05, 0.78, 1.25), winM, sx, 2.32, i * 1.65, false));
+      g.add(makeMesh(winGeo, winM, sx, 2.32, i * 1.65));
     }
     [-4.6, 4.6].forEach((dz) => {
-      g.add(makeMesh(new THREE.BoxGeometry(0.06, 2.1, 0.95), doorM, sx, 1.75, dz, false));
+      g.add(makeMesh(doorGeo, doorM, sx, 1.75, dz));
     });
   });
 
   // Wheels
+  const coachWheelGeo = getTrainGeo('coach_wheel', () => new THREE.CylinderGeometry(0.4, 0.4, 0.18, 8));
   [-3.8, -2.5, 2.5, 3.8].forEach((wz) => {
     [-1.15, 1.15].forEach((wx) => {
-      const w = makeMesh(new THREE.CylinderGeometry(0.4, 0.4, 0.18, 10), wheelM, wx, 0.4, wz, false);
+      const w = new THREE.Mesh(coachWheelGeo, wheelM);
+      w.position.set(wx, 0.4, wz);
       w.rotation.z = Math.PI / 2;
+      w.matrixAutoUpdate = false;
+      w.updateMatrix();
       g.add(w);
     });
   });
@@ -186,8 +202,9 @@ function createCoachMesh(def, isLast) {
   // Red tail lights on rear-most coach
   if (isLast) {
     const tailM = makeMat(0xff2020, { emissive: 0xff1a1a, emissiveIntensity: 2.2 });
+    const tailGeo = getTrainGeo('coach_tail', () => new THREE.SphereGeometry(0.16, 6, 5));
     [-0.95, 0.95].forEach((tx) => {
-      g.add(makeMesh(new THREE.SphereGeometry(0.16, 8, 6), tailM, tx, 1.35, -5.65, false));
+      g.add(makeMesh(tailGeo, tailM, tx, 1.35, -5.65));
     });
   }
 
@@ -199,10 +216,26 @@ export class RailwaySystem {
     this.scene = scene;
     this.npcManager = npcManager;
     this.audioSystem = audioSystem;
+    this.collisionSystem = collisionSystem;
 
     this.network = new RailwayNetwork(scene, collisionSystem, npcManager);
-    this.trains = TRAIN_DEFS.map((def) => this.spawnTrain(def));
+    this.trains = [];
+    this._trainIds = new Set();
+    TRAIN_DEFS.forEach((def) => {
+      if (!this._trainIds.has(def.id)) {
+        this._trainIds.add(def.id);
+        this.trains.push(this.spawnTrain(def));
+      }
+    });
     this.barClosed = false;
+    this.trainCullDist = 320;
+    this._frame = 0;
+    this._occupiedSet = new Set();
+    this._stationCoords = new Map(ALL_RAILWAY_STATIONS.map((s) => [s.id, s]));
+  }
+
+  setQualityProfile({ midCullDist = 240 } = {}) {
+    this.trainCullDist = Math.max(180, midCullDist + 90);
   }
 
   spawnTrain(def) {
@@ -228,12 +261,38 @@ export class RailwaySystem {
       speed: 14,
       dwellTimer: 0,
       dwellStationId: null,
+      reservedStopId: null,
+      waitingAtStop: null,
       lastStationId: null,
+      _hiddenDt: 0,
       cars,
       headPos: { x: 0, z: 0 },
     };
     this.positionTrainCars(train);
     return train;
+  }
+
+  /**
+   * Returns true if any other train on the same platform channel (0/2 inner or 1/3 outer)
+   * currently occupies or reserves this station platform, or still has coaches within 78m.
+   */
+  isPlatformOccupied(stationId, trackChannel, ignoreTrain = null) {
+    const st = this._stationCoords.get(stationId);
+    const ch = trackChannel % 2;
+    for (let i = 0; i < this.trains.length; i++) {
+      const o = this.trains[i];
+      if (o === ignoreTrain || o.trackIndex % 2 !== ch) continue;
+      if (o.dwellStationId === stationId || o.reservedStopId === stationId) return true;
+      if (st) {
+        for (let ci = 0; ci < o.cars.length; ci++) {
+          const pos = o.cars[ci].mesh.position;
+          const dx = pos.x - st.x;
+          const dz = pos.z - st.z;
+          if (dx * dx + dz * dz < 78 * 78) return true;
+        }
+      }
+    }
+    return false;
   }
 
   positionTrainCars(train) {
@@ -257,23 +316,31 @@ export class RailwaySystem {
   }
 
   updateSignals() {
-    this.network.tracks.forEach((track, ti) => {
+    for (let ti = 0; ti < this.network.tracks.length; ti++) {
+      const track = this.network.tracks[ti];
       const sigList = this.network.signals[ti];
       const numBlocks = sigList.length || 8;
-      const trackTrains = this.trains.filter((t) => t.trackIndex === ti);
-      const occupiedBlocks = new Set(trackTrains.map((t) => this.getBlockIndex(track, t.d)));
-      const dir = trackTrains[0]?.dir || 1;
+      this._occupiedSet.clear();
+      let dir = 1;
+      for (let j = 0; j < this.trains.length; j++) {
+        const t = this.trains[j];
+        if (t.trackIndex === ti) {
+          this._occupiedSet.add(this.getBlockIndex(track, t.d));
+          dir = t.dir;
+        }
+      }
 
-      sigList.forEach((sig) => {
+      for (let si = 0; si < sigList.length; si++) {
+        const sig = sigList[si];
         const nextBlock = (sig.blockIndex + dir + numBlocks) % numBlocks;
-        const isRed = occupiedBlocks.has(sig.blockIndex);
-        const isYellow = !isRed && occupiedBlocks.has(nextBlock);
+        const isRed = this._occupiedSet.has(sig.blockIndex);
+        const isYellow = !isRed && this._occupiedSet.has(nextBlock);
         const isGreen = !isRed && !isYellow;
         sig.lights[0].emissiveIntensity = isRed ? 2 : 0;
         sig.lights[1].emissiveIntensity = isYellow ? 2 : 0;
         sig.lights[2].emissiveIntensity = isGreen ? 2 : 0;
-      });
-    });
+      }
+    }
   }
 
   forwardDistance(track, fromD, toD, dir) {
@@ -284,59 +351,130 @@ export class RailwaySystem {
   }
 
   update(dt, { player, drivingCar, exitCar, toast }) {
-    const L0 = this.network.tracks[0].totalLength;
+    this._frame++;
+    const cullSq = this.trainCullDist * this.trainCullDist;
 
-    // Update each train independently with station stops & block collision avoidance
-    this.trains.forEach((tr) => {
+    // Update each train with exclusive platform occupancy locking, minimum headway & distance throttling
+    for (let ti = 0; ti < this.trains.length; ti++) {
+      const tr = this.trains[ti];
       const track = tr.track;
       const L = track.totalLength;
+      const pdx = tr.headPos.x - player.x;
+      const pdz = tr.headPos.z - player.z;
+      const pDistSq = pdx * pdx + pdz * pdz;
+      const isVisible = pDistSq <= cullSq;
+
+      for (let ci = 0; ci < tr.cars.length; ci++) {
+        tr.cars[ci].mesh.visible = isVisible;
+      }
+
+      // Update offscreen distant trains at 1/4 frequency with accumulated step
+      let stepDt = dt;
+      if (!isVisible && pDistSq > 260 * 260) {
+        tr._hiddenDt += dt;
+        if ((this._frame + ti) % 4 !== 0) continue;
+        stepDt = tr._hiddenDt;
+        tr._hiddenDt = 0;
+      } else {
+        tr._hiddenDt = 0;
+      }
 
       if (tr.dwellTimer > 0) {
-        tr.dwellTimer -= dt;
+        tr.dwellTimer -= stepDt;
         tr.speed = 0;
         if (tr.dwellTimer <= 0) {
           tr.dwellStationId = null;
+          tr.reservedStopId = null;
         }
-        this.positionTrainCars(tr);
-        return;
+        if (isVisible) this.positionTrainCars(tr);
+        continue;
       }
 
       let targetSpeed = tr.maxSpeed;
 
-      // 1) Block separation: check distance to the other train on same track
-      const others = this.trains.filter((o) => o !== tr && o.trackIndex === tr.trackIndex);
-      for (const other of others) {
-        const gap = this.forwardDistance(track, tr.d, other.d, tr.dir);
-        if (gap < 155) {
-          targetSpeed = Math.min(targetSpeed, Math.max(0, (gap - 80) * 0.35));
+      // 1) Same-track headway (58m full train length + 35m minimum clear buffer = 93m floor)
+      for (let oi = 0; oi < this.trains.length; oi++) {
+        const o = this.trains[oi];
+        if (o === tr) continue;
+        if (o.trackIndex === tr.trackIndex) {
+          const gap = this.forwardDistance(track, tr.d, o.d, tr.dir);
+          const clearGap = gap - 58;
+          if (clearGap <= 35) {
+            targetSpeed = 0;
+          } else if (clearGap < 125) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0, (clearGap - 35) * 0.42));
+          }
+        } else if (o.trackIndex % 2 === tr.trackIndex % 2) {
+          // Shared West Panipat trunk (tracks 0/2 inner or 1/3 outer): check ALL coaches of other train
+          const trH = tr.headPos;
+          if (trH.x < -120 && trH.z > -235 && trH.z < 365) {
+            // Track 0/2 head North (-Z) along West edge; track 1/3 head South (+Z) along West edge
+            const travelZSign = tr.trackIndex % 2 === 0 ? -1 : 1;
+            for (let ci = 0; ci < o.cars.length; ci++) {
+              const cPos = o.cars[ci].mesh.position;
+              if (cPos.x < -125 && Math.abs(cPos.x - trH.x) < 10) {
+                const zAhead = (cPos.z - trH.z) * travelZSign;
+                if (zAhead > -6 && zAhead < 105) {
+                  targetSpeed = Math.min(targetSpeed, zAhead <= 42 ? 0 : Math.max(0, (zAhead - 42) * 0.45));
+                }
+              }
+            }
+          }
         }
       }
 
-      // 2) Station approach & stop
-      for (const stop of track.stationStops) {
+      // 2) Station platform occupancy reservation, holding signal & smooth docking
+      if (tr._hornCd > 0) tr._hornCd -= stepDt;
+      let dockedNow = false;
+      for (let si = 0; si < track.stationStops.length; si++) {
+        const stop = track.stationStops[si];
         const distToStop = this.forwardDistance(track, tr.d, stop.cwDist, tr.dir);
-        if (distToStop < 65 && tr.lastStationId !== stop.id) {
-          if (distToStop < 2.2) {
-            tr.d = stop.cwDist;
-            tr.speed = 0;
-            tr.dwellTimer = 9;
-            tr.dwellStationId = stop.id;
-            tr.lastStationId = stop.id;
-            this.positionTrainCars(tr);
-            return;
+        if (distToStop <= 145 && tr.lastStationId !== stop.id) {
+          const occupied = this.isPlatformOccupied(stop.id, tr.trackIndex % 2, tr);
+          if (occupied) {
+            if (tr.reservedStopId === stop.id) tr.reservedStopId = null;
+            tr.waitingAtStop = stop.id;
+            // Hold safely before the station throat (85m before platform center) until clear
+            if (distToStop <= 88) {
+              targetSpeed = 0;
+            } else {
+              targetSpeed = Math.min(targetSpeed, Math.max(0, (distToStop - 85) * 0.48));
+            }
+          } else {
+            tr.waitingAtStop = null;
+            tr.reservedStopId = stop.id;
+            if (distToStop < 2.2) {
+              tr.d = stop.cwDist;
+              tr.speed = 0;
+              tr.dwellTimer = 9;
+              tr.dwellStationId = stop.id;
+              tr.lastStationId = stop.id;
+              tr.reservedStopId = null;
+              this.positionTrainCars(tr);
+              dockedNow = true;
+              break;
+            }
+            if (distToStop > 32 && (tr._hornCd || 0) <= 0 && pDistSq < 135 * 135) {
+              this.audioSystem?.playTrainHorn?.(Math.sqrt(pDistSq));
+              tr._hornCd = 14;
+            }
+            targetSpeed = Math.min(targetSpeed, Math.max(3.5, distToStop * 0.45));
           }
-          targetSpeed = Math.min(targetSpeed, Math.max(3.5, distToStop * 0.45));
         } else if (distToStop > 120 && tr.lastStationId === stop.id) {
           tr.lastStationId = null;
+        } else if (distToStop > 155 && tr.reservedStopId === stop.id) {
+          tr.reservedStopId = null;
         }
       }
+      if (dockedNow) continue;
 
-      // Smooth acceleration / braking
-      const accel = targetSpeed > tr.speed ? 6.5 : 10.5;
-      tr.speed += Math.sign(targetSpeed - tr.speed) * Math.min(Math.abs(targetSpeed - tr.speed), accel * dt);
-      tr.d = ((tr.d + tr.dir * tr.speed * dt) % L + L) % L;
+      // Smooth acceleration / braking (instant clamp to 0 near holding signal prevents creeping over threshold)
+      const accel = targetSpeed > tr.speed ? 6.5 : 13.5;
+      tr.speed += Math.sign(targetSpeed - tr.speed) * Math.min(Math.abs(targetSpeed - tr.speed), accel * stepDt);
+      if (targetSpeed === 0 && tr.speed < 0.8) tr.speed = 0;
+      tr.d = ((tr.d + tr.dir * tr.speed * stepDt) % L + L) % L;
       this.positionTrainCars(tr);
-    });
+    }
 
     this.updateSignals();
 
@@ -497,7 +635,10 @@ export class RailwaySystem {
       tr.speed = 14;
       tr.dwellTimer = 0;
       tr.dwellStationId = null;
+      tr.reservedStopId = null;
+      tr.waitingAtStop = null;
       tr.lastStationId = null;
+      tr._hiddenDt = 0;
       this.positionTrainCars(tr);
     });
   }

@@ -406,6 +406,7 @@ export function buildEnvironment(scene, collisionSystem) {
     const lampStep = deckLen > 400 ? 52 : 26;
     const lampLocs = [];
     for (let p = f.deckStart + 14; p < f.deckEnd - 8; p += lampStep) {
+      if (f.openStartCap && Math.abs(p - f.deckStart) < 16) continue;
       lampLocs.push(p);
     }
     if (lampLocs.length) {
@@ -442,11 +443,14 @@ export function buildEnvironment(scene, collisionSystem) {
     }
 
     // Concrete Support Piers (h: 5.0 collider so elevated vehicles pass unobstructed overhead)
+    // Skip East Station forecourt (-92..-50), Barsat Interchange throat (-36..+36), and all cross-roads
     if (f.usePortalPiers) {
       const busyZ = [-685, -580, -440, -275, -172, -165, -90, 0, 90, 175, 240, 350, 460, 590, 690];
       const portalZ = [];
       for (let z = f.deckStart + 14; z <= f.deckEnd - 14; z += 48) {
-        if (busyZ.some((bz) => Math.abs(z - bz) < 16)) continue;
+        if (z > -94 && z < -46) continue;
+        if (z > -38 && z < 38) continue;
+        if (busyZ.some((bz) => Math.abs(z - bz) < 18)) continue;
         portalZ.push(z);
       }
       if (portalZ.length) {
@@ -633,6 +637,21 @@ export function buildEnvironment(scene, collisionSystem) {
     );
   };
 
+  const clearsFlyovers = (bx, bz, bw, bd) => {
+    const padX = bw * 0.5 + 3.2;
+    const padZ = bd * 0.5 + 3.2;
+    for (const f of PANIPAT_FLYOVERS) {
+      if (f.axis === 'z') {
+        if (bz + padZ > f.rampStart - 3 && bz - padZ < f.rampEnd + 3 && Math.abs(bx - f.crossCenter) < f.halfWidth + padX) {
+          return false;
+        }
+      } else if (bx + padX > f.rampStart - 3 && bx - padX < f.rampEnd + 3 && Math.abs(bz - f.crossCenter) < f.halfWidth + padZ) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   for (let i = -3; i < 3; i++) {
     for (let j = -3; j < 3; j++) {
       const cx = i * 44 + 22;
@@ -640,13 +659,19 @@ export function buildEnvironment(scene, collisionSystem) {
       if (Math.abs(cx) < 30 && Math.abs(cz) < 30) continue;
       const n = 2 + Math.floor(rnd() * 2);
       for (let k = 0; k < n; k++) {
-        const w = 8 + rnd() * 6;
-        const d = 8 + rnd() * 5.5;
+        const w = 8 + rnd() * 5.2;
+        const d = 8 + rnd() * 5.0;
         const h = (k % 3 === 1 && Math.abs(cx) > 75)
           ? 5.2 + rnd() * 1.4 // Small Indian Houses in residential colonies
           : 7.5 + rnd() * (Math.abs(cx) < 70 && Math.abs(cz) < 70 ? 32 : 12);
-        const x = Math.max(cx - 15.5 + w / 2, Math.min(cx + 15.5 - w / 2, cx + (k % 2 ? -1 : 1) * (6 + rnd() * 3)));
-        const z = Math.max(cz - 15 + d / 2, Math.min(cz + 13.5 - d / 2, cz + (k > 1 ? 7 : -6) + (rnd() - 0.5) * 4));
+        let x = Math.max(cx - 14.2 + w / 2, Math.min(cx + 14.2 - w / 2, cx + (k % 2 ? -1 : 1) * (6 + rnd() * 2.5)));
+        const z = Math.max(cz - 14 + d / 2, Math.min(cz + 13 - d / 2, cz + (k > 1 ? 7 : -6) + (rnd() - 0.5) * 4));
+        if (!clearsFlyovers(x, z, w, d)) {
+          // Shift slightly away from neighboring flyover corridor while keeping inside block curb
+          x += x < 88 ? -4.5 : 4.5;
+          x = Math.max(cx - 14.5 + w / 2, Math.min(cx + 14.5 - w / 2, x));
+          if (!clearsFlyovers(x, z, w, d)) continue;
+        }
         buildIndianBuilding(x, z, w, d, h, i * 7 + j * 3 + k);
       }
     }
@@ -688,13 +713,50 @@ export function buildEnvironment(scene, collisionSystem) {
     [185, -252],
     [235, -252],
     [70, -305],
-    [125, -305],
+    [110, -305],
     [180, -305],
     [245, -305],
   ].forEach(([hx, hz], idx) => {
     const isKothi = idx % 2 === 0;
     const hHeight = isKothi ? 10.6 : 7.8;
     buildIndianBuilding(hx, hz, isKothi ? 14 : 12, 11, hHeight, idx + 2, isKothi ? 'kothi' : 'residential');
+  });
+
+  // 2b) South-West Civil Residential Colony (x = -125..-60, z = 372..424, clear of runway & West Rail)
+  [
+    [-118, 376],
+    [-92, 376],
+    [-66, 376],
+    [-118, 418],
+    [-92, 418],
+  ].forEach(([hx, hz], idx) => {
+    const isKothi = idx % 3 === 0;
+    const hHeight = isKothi ? 10.4 : idx % 2 ? 7.6 : 5.2;
+    buildIndianBuilding(hx, hz, isKothi ? 12.5 : 10, 10, hHeight, idx + 4, isKothi ? 'kothi' : 'residential');
+  });
+
+  // Panipat Curbside City & Intercity Bus Stops (clear of driveable lanes)
+  [
+    { x: 14, z: 53, ry: 0, label: 'PANIPAT CENTRAL BUS STOP · पानीपत चौक' },
+    { x: 335, z: 12, ry: 0, label: 'BARSAT ROAD BUS STOP · बरसात रोड' },
+  ].forEach((bs) => {
+    box(bs.x, bs.z, 7.2, 2.2, 0.14, 0x64748b);
+    scene.add(
+      makeMesh(new THREE.BoxGeometry(6.8, 0.18, 2.4), makeMat(0x15803d), bs.x, 2.85, bs.z, false),
+      makeMesh(new THREE.BoxGeometry(6.4, 2.6, 0.16), makeMat(0x1e3a5f), bs.x, 1.4, bs.z + 1.0, false),
+      makeMesh(new THREE.BoxGeometry(4.2, 0.42, 0.6), makeMat(0xd97706), bs.x, 0.35, bs.z + 0.4, false)
+    );
+    const bTex = createSignTexture(bs.label, 384, 64, '#14532d', '#fde047', 22);
+    const bSign = makeMesh(
+      new THREE.PlaneGeometry(5.6, 0.72),
+      new THREE.MeshBasicMaterial({ map: bTex, side: THREE.DoubleSide }),
+      bs.x,
+      2.85,
+      bs.z - 1.25,
+      false
+    );
+    bSign.rotation.y = bs.ry;
+    scene.add(bSign);
   });
 
   // 3) Panipat Textile & Industrial Area (x = 315..495, z = 62..195)
@@ -822,41 +884,71 @@ export function buildEnvironment(scene, collisionSystem) {
   );
   scene.add(gtSign);
 
-  // Instanced Trees (up to 480) placed strictly on grass, parks, fields & green strips (NEVER on roads, flyovers, rails or aprons)
-  const TREES = 480;
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 3, 6), makeMat(0x5a3d22), TREES);
-  const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 6, 7), makeMat(0x2d6a34), TREES);
-  trunks.castShadow = leaves.castShadow = false;
+  // Instanced Multi-Species Trees & Ornamental Shrubs (up to 480 trees + 180 shrubs)
+  // Placed strictly on grass, parks, fields & green strips (NEVER on roads, flyovers, rails or aprons)
+  const CONE_TREES = 240;
+  const NEEM_TREES = 240;
+  const SHRUBS = 180;
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.48, 3, 6), makeMat(0x5a3d22), CONE_TREES + NEEM_TREES);
+  const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.8, 7), makeMat(0x2d6a34), CONE_TREES);
+  const neemLeaves = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.35, 1), makeMat(0x3a7d38), NEEM_TREES);
+  const shrubs = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.9, 0), makeMat(0x4a8f3d), SHRUBS);
+  trunks.castShadow = leaves.castShadow = neemLeaves.castShadow = shrubs.castShadow = false;
   const treePositions = [];
   const dm = new THREE.Object3D();
-  let tc = 0;
+  let tcCone = 0;
+  let tcNeem = 0;
+  let scCount = 0;
   let attempts = 0;
-  while (tc < TREES && attempts < 7000) {
+  while (tcCone + tcNeem < CONE_TREES + NEEM_TREES && attempts < 7500) {
     attempts++;
     const x = (rnd() - 0.5) * 1240;
     const z = (rnd() - 0.5) * 1240;
     if (isBlockedForVegetation(x, z)) continue;
 
     const s = 0.8 + rnd() * 0.85;
+    const isNeem = (tcCone + tcNeem) % 2 === 1 && tcNeem < NEEM_TREES;
+    const trunkIdx = tcCone + tcNeem;
     dm.position.set(x, 1.5 * s, z);
-    dm.rotation.set(0, 0, 0);
+    dm.rotation.set(0, rnd() * 6.28, 0);
     dm.scale.setScalar(s);
     dm.updateMatrix();
-    trunks.setMatrixAt(tc, dm.matrix);
+    trunks.setMatrixAt(trunkIdx, dm.matrix);
 
-    dm.position.set(x, 5.2 * s, z);
-    dm.updateMatrix();
-    leaves.setMatrixAt(tc, dm.matrix);
+    if (isNeem) {
+      dm.position.set(x, 4.4 * s, z);
+      dm.scale.set(s * 1.18, s * 0.92, s * 1.18);
+      dm.updateMatrix();
+      neemLeaves.setMatrixAt(tcNeem++, dm.matrix);
+    } else {
+      dm.position.set(x, 5.2 * s, z);
+      dm.updateMatrix();
+      leaves.setMatrixAt(tcCone++, dm.matrix);
+    }
+
+    if (scCount < SHRUBS && rnd() < 0.45) {
+      const bx = x + (rnd() - 0.5) * 3.8;
+      const bz = z + (rnd() - 0.5) * 3.8;
+      if (!isBlockedForVegetation(bx, bz)) {
+        const bs = 0.7 + rnd() * 0.65;
+        dm.position.set(bx, 0.55 * bs, bz);
+        dm.scale.set(bs * 1.25, bs * 0.8, bs * 1.1);
+        dm.updateMatrix();
+        shrubs.setMatrixAt(scCount++, dm.matrix);
+      }
+    }
 
     if (rnd() < 0.45) {
       collisionSystem.addCollider({ x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5, h: 60 });
     }
     treePositions.push({ x, z });
-    tc++;
   }
+  const tc = tcCone + tcNeem;
   trunks.count = tc;
-  leaves.count = tc;
-  scene.add(trunks, leaves);
+  leaves.count = tcCone;
+  neemLeaves.count = tcNeem;
+  shrubs.count = scCount;
+  scene.add(trunks, leaves, neemLeaves, shrubs);
 
   // Southwest Village + Farmland (clear of West Outer Bypass Road at x=-195)
   [

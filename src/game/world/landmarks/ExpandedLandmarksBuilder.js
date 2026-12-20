@@ -399,6 +399,23 @@ export function buildExpandedLandmarks({
   addBox(PX - 55, PZ - 22, 0.6, 42, 1.5, 0x9c4a3a);
   addBox(PX - 55, PZ + 22, 0.6, 42, 1.5, 0x9c4a3a);
 
+  // Anti-vehicle stone bollards at pedestrian Park gates (walkable gaps for Arjun & NPCs, blocks all vehicles)
+  const addBollardRow = (coords) => {
+    coords.forEach(([bx, bz]) => {
+      scene.add(makeMesh(new THREE.CylinderGeometry(0.18, 0.22, 0.95, 8), makeMat(0xb45309), bx, 0.48, bz));
+      collisionSystem.addBox(bx, bz, 0.9, 0.9, 60, { vehicleOnly: true });
+    });
+  };
+  addBollardRow([
+    [PX - 3.6, PZ + 44.2],
+    [PX - 1.2, PZ + 44.2],
+    [PX + 1.2, PZ + 44.2],
+    [PX + 3.6, PZ + 44.2],
+    [PX - 55.2, PZ - 2.4],
+    [PX - 55.2, PZ],
+    [PX - 55.2, PZ + 2.4],
+  ]);
+
   // Grand Park Entrance Archway + Board
   scene.add(
     makeMesh(new THREE.BoxGeometry(2.2, 5.5, 2.2), makeMat(0xd9a86c), PX - 7, 2.75, PZ + 44),
@@ -550,26 +567,26 @@ export function buildExpandedLandmarks({
 
   buildBank({
     cx: 495,
-    cz: -28,
-    faceDir: 1, // faces South toward Barsat Road (z=0)
+    cz: -35,
+    faceDir: 1, // faces South toward Barsat Road (z=0), setback clear of elevated slip ramps
     name: 'PNB – Panipat National Bank',
     hindiTitle: 'PNB · पानीपत नेशनल बैंक',
     accentColor: '#881337',
-    doorOut: [495, -18],
-    doorIn: [495, -23],
+    doorOut: [495, -25],
+    doorIn: [495, -30],
     fe: Math.PI,
     fx: 0,
   });
 
   buildBank({
     cx: 495,
-    cz: 28,
-    faceDir: -1, // faces North toward Barsat Road (z=0)
+    cz: 35,
+    faceDir: -1, // faces North toward Barsat Road (z=0), setback clear of elevated slip ramps
     name: 'PDFC Bank',
     hindiTitle: 'PDFC BANK · पीडीएफसी बैंक',
     accentColor: '#1d4ed8',
-    doorOut: [495, 18],
-    doorIn: [495, 23],
+    doorOut: [495, 25],
+    doorIn: [495, 30],
     fe: 0,
     fx: Math.PI,
   });
@@ -588,17 +605,17 @@ export function buildExpandedLandmarks({
   });
 
   // =====================================
-  // 5. COMMERCIAL SHOPS ALONG BARSAT ROAD
+  // 5. COMMERCIAL SHOPS ALONG BARSAT ROAD (set back to cz = +-35 clear of z = +-21 flyover ramps & x = 416 feeder)
   // =====================================
   const barsatShops = [
-    { cx: 340, cz: -28, face: 1, wall: 0xe6edf5, acc: '#16a34a', title: 'PANIPAT SUPERMART · किराना', name: 'Panipat SuperMart', action: () => callbacks.openCustomShop('supermarket') },
-    { cx: 378, cz: -28, face: 1, wall: 0xf5ebe0, acc: '#7e22ce', title: 'HARYANA VASTRA · CLOTHING', name: 'Haryana Vastra Emporium', action: callbacks.openWardrobe },
-    { cx: 416, cz: -28, face: 1, wall: 0xdbeafe, acc: '#1d4ed8', title: 'ARORA MOBILES & ELECTRONICS', name: 'Arora Mobiles & Electronics', action: () => callbacks.openCustomShop('electronics') },
-    { cx: 454, cz: -28, face: 1, wall: 0xfef3c7, acc: '#c2410c', title: 'बीकानेर स्वीट्स & CHAI CAFE', name: 'Bikaner Sweets & Cafe', action: () => callbacks.openCustomShop('sweets') },
-    { cx: 340, cz: 28, face: -1, wall: 0xdcfce7, acc: '#15803d', title: 'JEEVAN MEDICAL & PHARMACY', name: 'Jeevan Pharmacy', action: () => callbacks.openCustomShop('pharmacy') },
-    { cx: 378, cz: 28, face: -1, wall: 0xf1f5f9, acc: '#0f172a', title: 'ROYAL CUTS SALON', name: 'Royal Cuts Salon', action: callbacks.openWardrobe },
-    { cx: 416, cz: 28, face: -1, wall: 0xfef9c3, acc: '#92400e', title: 'विद्या पुस्तक · BOOKSHOP', name: 'Vidya Pustak Kendra', action: () => callbacks.openCustomShop('books') },
-    { cx: 454, cz: 28, face: -1, wall: 0xf3e8ff, acc: '#9f1239', title: 'PANIPAT HOME & SHOE STORE', name: 'Panipat Home & Footwear', action: callbacks.openWardrobe },
+    { cx: 338, cz: -35, face: 1, wall: 0xe6edf5, acc: '#16a34a', title: 'PANIPAT SUPERMART · किराना', name: 'Panipat SuperMart', action: () => callbacks.openCustomShop('supermarket') },
+    { cx: 378, cz: -35, face: 1, wall: 0xf5ebe0, acc: '#7e22ce', title: 'HARYANA VASTRA · CLOTHING', name: 'Haryana Vastra Emporium', action: callbacks.openWardrobe },
+    { cx: 400, cz: -35, face: 1, wall: 0xdbeafe, acc: '#1d4ed8', title: 'ARORA MOBILES & ELECTRONICS', name: 'Arora Mobiles & Electronics', action: () => callbacks.openCustomShop('electronics') },
+    { cx: 462, cz: -35, face: 1, wall: 0xfef3c7, acc: '#c2410c', title: 'बीकानेर स्वीट्स & CHAI CAFE', name: 'Bikaner Sweets & Cafe', action: () => callbacks.openCustomShop('sweets') },
+    { cx: 338, cz: 35, face: -1, wall: 0xdcfce7, acc: '#15803d', title: 'JEEVAN MEDICAL & PHARMACY', name: 'Jeevan Pharmacy', action: () => callbacks.openCustomShop('pharmacy') },
+    { cx: 378, cz: 35, face: -1, wall: 0xf1f5f9, acc: '#0f172a', title: 'ROYAL CUTS SALON', name: 'Royal Cuts Salon', action: callbacks.openWardrobe },
+    { cx: 400, cz: 35, face: -1, wall: 0xfef9c3, acc: '#92400e', title: 'विद्या पुस्तक · BOOKSHOP', name: 'Vidya Pustak Kendra', action: () => callbacks.openCustomShop('books') },
+    { cx: 462, cz: 35, face: -1, wall: 0xf3e8ff, acc: '#9f1239', title: 'PANIPAT HOME & SHOE STORE', name: 'Panipat Home & Footwear', action: callbacks.openWardrobe },
   ];
 
   barsatShops.forEach((sh) => {
