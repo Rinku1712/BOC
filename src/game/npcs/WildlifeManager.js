@@ -30,6 +30,7 @@ export class WildlifeManager {
     const bm = makeMat(0x222222);
     for (let i = 0; i < 14; i++) {
       const b = new THREE.Group();
+      b.userData.isWildlife = true;
       const w1 = makeMesh(new THREE.BoxGeometry(0.5, 0.04, 0.3), bm, -0.25, 0, 0, false);
       const w2 = makeMesh(new THREE.BoxGeometry(0.5, 0.04, 0.3), bm, 0.25, 0, 0, false);
       b.add(w1, w2);
@@ -49,6 +50,7 @@ export class WildlifeManager {
 
     // High-altitude ambient airplane
     this.ambientPlane = new THREE.Group();
+    this.ambientPlane.userData.isWildlife = true;
     this.ambientPlane.add(
       makeMesh(new THREE.BoxGeometry(2, 2, 16), makeMat(0xeeeeee), 0, 0, 0, false),
       makeMesh(new THREE.BoxGeometry(18, 0.3, 3), makeMat(0xdddddd), 0, 0, 0, false),
@@ -72,6 +74,7 @@ export class WildlifeManager {
     ];
     cowSpots.forEach(([hx, hz], i) => {
       const g = new THREE.Group();
+      g.userData.isWildlife = true;
       const h = makeMesh(new THREE.BoxGeometry(0.5, 0.5, 0.6), makeMat(0xe0c8b0), 0, 1.3, 1.1);
       g.add(makeMesh(new THREE.BoxGeometry(0.9, 0.8, 1.8), makeMat(i % 2 ? 0xf2efe8 : 0x3a2a22), 0, 1, 0), h);
       [
@@ -103,6 +106,7 @@ export class WildlifeManager {
     const dogHeadGeo = new THREE.BoxGeometry(0.24, 0.24, 0.28);
     dogSpots.forEach(([dx, dz, col]) => {
       const dg = new THREE.Group();
+      dg.userData.isWildlife = true;
       const coatMat = makeMat(col);
       dg.add(
         makeMesh(dogBodyGeo, coatMat, 0, 0.42, 0, false),

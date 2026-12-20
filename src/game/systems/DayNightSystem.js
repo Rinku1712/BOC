@@ -62,6 +62,9 @@ export class DayNightSystem {
       new THREE.SphereGeometry(11, 16, 12),
       new THREE.MeshBasicMaterial({ color: 0xdfe6f2, fog: false })
     );
+    this.sunMesh.userData.isSky = true;
+    this.haloMesh.userData.isSky = true;
+    this.moonMesh.userData.isSky = true;
     this.scene.add(this.sunMesh, this.haloMesh, this.moonMesh);
 
     // Procedural sky/sun/moon PMREM environment map for glass, vehicle & water reflections
@@ -100,6 +103,7 @@ export class DayNightSystem {
       })
     );
     this.stars.frustumCulled = false;
+    this.stars.userData.isSky = true;
     this.scene.add(this.stars);
 
     // Streetlight pools

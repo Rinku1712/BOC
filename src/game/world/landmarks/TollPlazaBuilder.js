@@ -19,6 +19,9 @@ export function getTollFeeForVehicle(veh, carFee = 40, heavyFee = 80) {
   return carFee;
 }
 
+const TOLL_MAT_CACHE = new Map();
+const TOLL_UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
 export function createHighwayTollPlaza({
   scene,
   collisionSystem,
@@ -38,10 +41,12 @@ export function createHighwayTollPlaza({
   const CZ = z;
 
   const group = new THREE.Group();
-  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitBox = TOLL_UNIT_BOX;
 
-  const makeMat = (hex, opts = {}) =>
-    new THREE.MeshStandardMaterial({
+  const makeMat = (hex, opts = {}) => {
+    const k = `${hex}|${opts.roughness ?? 0.65}|${opts.metalness ?? 0.15}|${opts.emissive ?? 0}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? opts.opacity : 1}`;
+    if (TOLL_MAT_CACHE.has(k)) return TOLL_MAT_CACHE.get(k);
+    const m = new THREE.MeshStandardMaterial({
       color: hex,
       roughness: opts.roughness ?? 0.65,
       metalness: opts.metalness ?? 0.15,
@@ -50,6 +55,9 @@ export function createHighwayTollPlaza({
       transparent: opts.transparent ?? false,
       opacity: opts.opacity ?? 1,
     });
+    TOLL_MAT_CACHE.set(k, m);
+    return m;
+  };
 
   const cobaltMat = makeMat(canopyColor, { roughness: 0.42, metalness: 0.25 });
   const fasciaTrimMat = makeMat(0xf8fafc, { roughness: 0.45 });
@@ -178,6 +186,7 @@ export function createHighwayTollPlaza({
     const lx = CX + lxOff;
     const isNorthbound = lxOff < 0; // Lanes 0,1 go North (-Z); Lanes 2,3 go South (+Z)
     const pivot = new THREE.Group();
+    pivot.userData.dynamic = true;
     pivot.position.set(lx + 2.15, 1.05, CZ);
     for (let s = 0; s < 6; s++) {
       const seg = new THREE.Mesh(unitBox, s % 2 === 0 ? barrierRedMat : barrierWhiteMat);

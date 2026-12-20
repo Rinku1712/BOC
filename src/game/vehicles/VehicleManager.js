@@ -1,4 +1,4 @@
-import { createCarMesh } from './cars/CarFactory';
+import { createCarMesh, setVehicleLod } from './cars/CarFactory';
 import { VehicleController } from './VehicleController';
 import { AircraftController } from './aircraft/AircraftController';
 import { BoatController } from './boats/BoatController';
@@ -66,11 +66,13 @@ export class VehicleManager {
       }
     });
 
-    // Sewah Bus Stand Taxi & Auto Stand + Parking
+    // Sewah Bus Stand Taxi & Auto Stand + Parking + Drivable Green Haryana Roadways Buses
     add('auto', 78, 468, 0);
     add('auto', 82, 468, 0);
     add('sedan', 72, 468, 0, 0xe8d36a);
     add('suv', 165, 468, 0, 0xf2f2ee);
+    add('hrgreen', 158, 474, Math.PI, 0x15803d); // Sewah Bus Stand Spare Bay (Green Haryana Roadways)
+    add('hrgreen', 181, -22, 0, 0x15803d); // Panipat e-Bus Depot Layby (Green Haryana Roadways)
 
     // UNITY ONE MORE Mall Parking Lot (x = 524)
     add('premium', 524, -18, Math.PI / 2, 0x1e2430);
@@ -162,18 +164,23 @@ export class VehicleManager {
     audioSystem?.setCarEngine(false, 0);
   }
 
-  updateVisibility(playerX, playerZ, cullDist = 260) {
-    const minVisible = Math.max(230, cullDist);
+  updateVisibility(playerX, playerZ, cullDist = 260, detailDist = 36) {
+    const minVisible = cullDist < 10 ? 115 : Math.max(105, cullDist);
     const cullSq = minVisible * minVisible;
+    const detailSq = Math.max(24, detailDist) ** 2;
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
+      const dSq = (c.position.x - playerX) ** 2 + (c.position.z - playerZ) ** 2;
       // Player-owned, previously driven, and currently driven vehicles NEVER disappear
       if (c === this.drivingCar || c.userData?.ownedKey || c.userData?.wasDriven) {
         c.visible = true;
+        setVehicleLod(c, c === this.drivingCar || dSq <= detailSq);
         continue;
       }
-      const dSq = (c.position.x - playerX) ** 2 + (c.position.z - playerZ) ** 2;
       c.visible = dSq <= cullSq;
+      if (c.visible) {
+        setVehicleLod(c, dSq <= detailSq);
+      }
     }
   }
 

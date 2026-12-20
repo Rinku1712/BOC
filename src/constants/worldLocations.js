@@ -71,6 +71,8 @@ export const MAP_POIS = [
   { id: 'karnal_petrol', name: 'IndianOil Petrol Pump, Karnal', x: -58, z: -915, code: 'P', color: '#fb923c', category: 'shop' },
   { id: 'karnal_market', name: 'Kunjpura Market, Karnal', x: 15, z: -960, code: 'S', color: '#38bdf8', category: 'shop' },
   { id: 'karnal_dhaba', name: 'Karnal Haveli Dhaba', x: -62, z: -855, code: 'D', color: '#f59e0b', category: 'shop' },
+  { id: 'gharaunda_flyover', name: 'Gharaunda Flyover Enclave', x: 368, z: -534, code: 'B', color: '#16a34a', category: 'transport' },
+  { id: 'samalkha_flyover', name: 'Samalkha Flyover Enclave', x: 372, z: 490, code: 'B', color: '#16a34a', category: 'transport' },
   // Sonipat City POIs
   { id: 'sonipat_entry_toll', name: 'Sonipat NH-44 Entrance Toll Plaza', x: 0, z: 690, code: '₹', color: '#b45309', category: 'transport' },
   { id: 'murthal_dhaba', name: 'Murthal Paratha Dhaba Hub', x: 56, z: 815, code: 'D', color: '#f59e0b', category: 'shop' },
@@ -143,6 +145,8 @@ export function getDistrictName(x, z, activeRoomName = null) {
     return 'Karnal City, Haryana';
   }
   if (z < -560) return 'Panipat–Karnal Highway · NH-44';
+  if (x > 200 && x < 480 && z >= -745 && z <= -285) return 'Gharaunda Flyover Enclave';
+  if (x > 200 && x < 480 && z >= 230 && z <= 730) return 'Samalkha Flyover Enclave';
   if (z > 760) {
     if (Math.abs(z - 940) < 32 && Math.abs(x) < 130) return 'Atlas Market, Sonipat';
     if (z > 1075) return 'Station & Bus Enclave, Sonipat';

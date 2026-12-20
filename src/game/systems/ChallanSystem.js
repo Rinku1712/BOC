@@ -143,10 +143,9 @@ export class ChallanSystem {
     player.challans.unshift(record);
     if (player.challans.length > 25) player.challans.length = 25;
 
-    this.activeNotice = record;
-    this.noticeTimer = 6.5;
-    this.audioSystem?.ding?.();
-    toast?.(`TRAFFIC CHALLAN: ${violation} (₹${fine}) at ${location}`);
+    // Silent background tracking (no irritating HUD popups, bells, or toasts)
+    this.activeNotice = null;
+    this.noticeTimer = 0;
     return record;
   }
 

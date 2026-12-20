@@ -21,6 +21,7 @@ export class AircraftController {
   spawnPlane(spec) {
     const T = { h: 1.27 * spec.scale, vmax: spec.vmax, vs: spec.vs, cd: spec.cd };
     const g = new THREE.Group();
+    g.userData.isVehicle = true;
     const bm = makeMat(spec.body, { roughness: 0.3, metalness: 0.4 });
     const am = makeMat(spec.accent);
     const dk = makeMat(0x14233a, { roughness: 0.1, metalness: 0.7 });
@@ -193,12 +194,12 @@ export class AircraftController {
       f.cond <= 0
         ? 'DAMAGED'
         : !f.eng
-        ? 'Engine off · Press Space to start'
-        : !air && f.v < T.vs * 0.6
-        ? 'Throttle up (W), line up and roll'
-        : air && lift < 1
-        ? 'STALL RISK: Increase speed'
-        : '';
+          ? 'Engine off · Press Space to start'
+          : !air && f.v < T.vs * 0.6
+            ? 'Throttle up (W), line up and roll'
+            : air && lift < 1
+              ? 'STALL RISK: Increase speed'
+              : '';
   }
 
   resetAll() {

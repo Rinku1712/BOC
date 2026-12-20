@@ -29,7 +29,7 @@ export function LoadingScene({ visible, progress = 0, stage = 'Loading…', erro
             </p>
             {onRetryLow && (
               <button type="button" className="btc-pill-btn btc-pill-btn--ok" onClick={onRetryLow}>
-                Retry in LOW-END LAPTOP MODE
+                Retry in LITE MODE
               </button>
             )}
           </div>

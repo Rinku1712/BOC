@@ -35,6 +35,7 @@ export class MissionManager {
         })
       );
       g.position.set(s.tx, 20, s.tz);
+      g.userData.dynamic = true;
       this.scene.add(g);
       this.sideBeams[id] = g;
     }

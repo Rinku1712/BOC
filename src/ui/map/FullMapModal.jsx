@@ -133,6 +133,27 @@ export function FullMapModal() {
       if (m.tx != null) drawPin(m.tx, m.tz, '#47c1eb', `Mission: ${m.title}`);
     });
 
+    if (state.busDuty?.active && Array.isArray(state.busDuty.stops)) {
+      const stops = state.busDuty.stops;
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = state.busDuty.currentStopIdx; i < stops.length; i++) {
+        const s = stops[i];
+        if (i === state.busDuty.currentStopIdx) ctx.moveTo(X(P.x), Z(P.z));
+        ctx.lineTo(X(s.x), Z(s.z));
+      }
+      ctx.stroke();
+      ctx.restore();
+      stops.forEach((s, i) => {
+        if (i < state.busDuty.currentStopIdx) return;
+        const isNext = i === state.busDuty.currentStopIdx;
+        drawPin(s.x, s.z, isNext ? '#22c55e' : '#15803d', s.name, String(i + 1));
+      });
+    }
+
     if (state.waypoint) {
       ctx.save();
       ctx.setLineDash([6, 6]);

@@ -82,6 +82,7 @@ export class BoatController {
   spawnBoat(type, x, z, psi, riv) {
     const D = BOAT_TYPES[type];
     const g = new THREE.Group();
+    g.userData.isVehicle = true;
     const hm = makeMat(D.c, { roughness: 0.4, metalness: 0.2 });
     const sm = makeMat(D.s);
     const dk = makeMat(0x14233a, { roughness: 0.1, metalness: 0.6 });

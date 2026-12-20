@@ -4,6 +4,7 @@ import { applyOutfitToRig, animatePlayerRig } from './PlayerAnimation';
 export function createArjunRig() {
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';
+  group.userData.isPlayer = true;
 
   const makeMat = (color, opts = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness: 0.78, ...opts });

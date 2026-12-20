@@ -20,11 +20,15 @@ const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true) => {
   return o;
 };
 
+const CD_UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
 export function buildCityDistrictAndAirport(scene, collisionSystem, interactionSystem, npcManager, windowMat, lampMat, callbacks) {
   const PI2 = Math.PI / 2;
 
   const addBox = (x, z, w, d, h, col) => {
-    scene.add(makeMesh(new THREE.BoxGeometry(w, h, d), makeMat(col), x, h / 2, z));
+    const b = makeMesh(CD_UNIT_BOX, makeMat(col), x, h / 2, z);
+    b.scale.set(w, h, d);
+    scene.add(b);
     collisionSystem.addBox(x, z, w, d, 60);
   };
 

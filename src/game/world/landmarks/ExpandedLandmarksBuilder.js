@@ -3,8 +3,8 @@ import { createCanvasTexture, createPBRTextures, createSignTexture } from '@/uti
 
 const EL_MAT_CACHE = new Map();
 const makeMat = (c, opts = {}) => {
-  if (!opts.map && !opts.bumpMap && opts.emissive === undefined && !opts.transparent) {
-    const k = `${c}|${opts.roughness ?? 0.78}|${opts.metalness ?? 0}`;
+  if (!opts.map && opts.emissive === undefined && !opts.transparent) {
+    const k = `${c}|${opts.roughness ?? 0.78}|${opts.metalness ?? 0}|${opts.bumpMap ? `b${opts.bumpScale ?? 0}` : ''}`;
     if (EL_MAT_CACHE.has(k)) return EL_MAT_CACHE.get(k);
     const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...opts });
     EL_MAT_CACHE.set(k, m);
@@ -47,6 +47,7 @@ export function buildExpandedLandmarks({
       group: null,
       hydrate: () => {
         const g = new THREE.Group();
+        g.userData.dynamic = true;
         const prev = activeGroup;
         activeGroup = g;
         try {

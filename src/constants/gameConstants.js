@@ -145,7 +145,7 @@ export const TRAIN_LENGTH = 56;
 
 export const GRAPHICS_PRESETS = {
   low: {
-    label: 'LOW-END LAPTOP MODE',
+    label: 'LITE MODE – LOW-END DEVICE OPTIMIZATION',
     pr: 0.78,
     shadows: false,
     shadowMapSize: 512,
@@ -216,7 +216,7 @@ export const GRAPHICS_PRESETS = {
 
 export const DEFAULT_SETTINGS = {
   preset: 'low',
-  resolutionScale: 0.7,
+  resolutionScale: 0.72,
   shadows: false,
   shadowQuality: 'off',
   antialias: false,

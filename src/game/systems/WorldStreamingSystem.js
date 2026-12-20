@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 
-const CHUNK_SIZE = 80;
+const CHUNK_SIZE = 48;
+const _tmpPos = new THREE.Vector3();
+const _tmpScale = new THREE.Vector3();
 
 /**
  * Spatial chunk streamer and 3-tier LOD visibility manager.
- * Indexes static scene meshes once after world construction, freezes their
- * transform matrices, and dynamically culls distant detail/mid-tier meshes.
+ * Recursively indexes static scene meshes (including buildings, stations & plazas inside Groups),
+ * freezes their transform matrices, and dynamically culls distant detail/mid-tier meshes.
  */
 export class WorldStreamingSystem {
   constructor() {
@@ -24,55 +26,87 @@ export class WorldStreamingSystem {
     this.indexedCount = 0;
     if (!scene) return;
 
-    scene.children.forEach((obj) => {
-      if (!obj.isMesh || obj.isInstancedMesh || obj.isPoints || obj.isLight) return;
-      if (protectedObjects.has(obj)) return;
-      // Keep moving doors, crossing barriers, billboards, glints, orbs, and beacons managed by their own systems
-      if (obj.userData?.id !== undefined || obj.userData?.dynamic || obj.userData?.isSky) return;
-      if (!obj.geometry) return;
-
-      if (!obj.geometry.boundingBox) {
-        obj.geometry.computeBoundingBox();
+    const visit = (obj) => {
+      if (!obj || protectedObjects.has(obj)) return;
+      const ud = obj.userData;
+      if (
+        ud?.dynamic ||
+        ud?.isVehicle ||
+        ud?.isTrain ||
+        ud?.isNpc ||
+        ud?.isWildlife ||
+        ud?.isPlayer ||
+        ud?.isSky ||
+        ud?.id !== undefined
+      ) {
+        return;
       }
-      const bb = obj.geometry.boundingBox;
-      if (!bb) return;
+      if (obj.isPoints || obj.isLight) return;
 
-      // Measure world-space XY/XZ span cleanly
-      const sx = Math.abs(bb.max.x - bb.min.x) * Math.abs(obj.scale.x);
-      const sy = Math.abs(bb.max.y - bb.min.y) * Math.abs(obj.scale.y);
-      const sz = Math.abs(bb.max.z - bb.min.z) * Math.abs(obj.scale.z);
-      const maxSpan = Math.max(sx, sy, sz);
+      if (obj.isMesh && !obj.isInstancedMesh) {
+        if (!obj.geometry) return;
+        if (!obj.geometry.boundingBox) {
+          obj.geometry.computeBoundingBox();
+        }
+        const bb = obj.geometry.boundingBox;
+        if (!bb) return;
 
-      // Freeze static transform matrix for large CPU savings (buildings, roads, fields, props)
-      obj.updateMatrix();
-      obj.matrixAutoUpdate = false;
+        obj.updateMatrix();
+        obj.matrixAutoUpdate = false;
+        obj.updateWorldMatrix(true, false);
+        _tmpScale.setFromMatrixScale(obj.matrixWorld);
 
-      // Keep terrain, long highways, river ribbons, lake, and huge skyline structures always loaded
-      if (maxSpan >= 34) return;
+        const sx = Math.abs(bb.max.x - bb.min.x) * Math.abs(_tmpScale.x);
+        const sy = Math.abs(bb.max.y - bb.min.y) * Math.abs(_tmpScale.y);
+        const sz = Math.abs(bb.max.z - bb.min.z) * Math.abs(_tmpScale.z);
+        const maxSpan = Math.max(sx, sy, sz);
 
-      const isDetail = obj.userData?.lodTier === 'detail' || maxSpan <= 7.5;
-      const tier = isDetail ? 0 : 1; // 0 = detail, 1 = mid-size building/prop
+        // Keep continuous ground terrain, 2km ribbons, and long flat road slabs (>=42m, <=0.6m high) always loaded;
+        // stream 42m-109m 3D structures (platforms, mall wings, compound walls) in mid tier.
+        if (maxSpan >= 110 || (maxSpan >= 42 && sy <= 0.6)) return;
 
-      const cx = Math.floor(obj.position.x / CHUNK_SIZE);
-      const cz = Math.floor(obj.position.z / CHUNK_SIZE);
-      const key = `${cx},${cz}`;
-      let bucket = this.chunks.get(key);
-      if (!bucket) {
-        bucket = {
-          cx: (cx + 0.5) * CHUNK_SIZE,
-          cz: (cz + 0.5) * CHUNK_SIZE,
-          detail: [],
-          mid: [],
-          lastDetailVis: true,
-          lastMidVis: true,
-        };
-        this.chunks.set(key, bucket);
+        const isDetail = ud?.lodTier === 'detail' || maxSpan <= 7.5;
+        const tier = isDetail ? 0 : 1; // 0 = detail, 1 = mid-size building/prop
+
+        _tmpPos.setFromMatrixPosition(obj.matrixWorld);
+        const cx = Math.floor(_tmpPos.x / CHUNK_SIZE);
+        const cz = Math.floor(_tmpPos.z / CHUNK_SIZE);
+        const key = `${cx},${cz}`;
+        let bucket = this.chunks.get(key);
+        if (!bucket) {
+          bucket = {
+            cx: (cx + 0.5) * CHUNK_SIZE,
+            cz: (cz + 0.5) * CHUNK_SIZE,
+            detail: [],
+            mid: [],
+            lastDetailVis: true,
+            lastMidVis: true,
+          };
+          this.chunks.set(key, bucket);
+        }
+
+        if (tier === 0) bucket.detail.push(obj);
+        else bucket.mid.push(obj);
+        this.indexedCount++;
+        return;
       }
 
-      if (tier === 0) bucket.detail.push(obj);
-      else bucket.mid.push(obj);
-      this.indexedCount++;
-    });
+      if (obj.children && obj.children.length > 0 && !obj.isInstancedMesh) {
+        if (obj !== scene) {
+          obj.updateMatrix();
+          obj.matrixAutoUpdate = false;
+        }
+        const ch = obj.children;
+        for (let i = 0; i < ch.length; i++) {
+          visit(ch[i]);
+        }
+      }
+    };
+
+    const top = scene.children;
+    for (let i = 0; i < top.length; i++) {
+      visit(top[i]);
+    }
 
     this.lastCamX = 1e9;
     this.lastCamZ = 1e9;
@@ -131,13 +165,33 @@ export class WorldStreamingSystem {
 
   applyProfileToWorld(worldManager, weatherSystem, profile) {
     if (worldManager?.env?.treeMeshes) {
-      const { trunks, leaves, totalTrees } = worldManager.env.treeMeshes;
-      const activeTrees = Math.max(20, Math.round(totalTrees * (profile.treeDensity ?? 1)));
+      const {
+        trunks,
+        leaves,
+        coneCount,
+        neemLeaves,
+        neemCount,
+        shrubs,
+        shrubCount,
+        totalTrees,
+      } = worldManager.env.treeMeshes;
+      const density = profile.treeDensity ?? 1;
+      const activeTrees = Math.max(20, Math.min(totalTrees, Math.round(totalTrees * density)));
       trunks.count = activeTrees;
-      leaves.count = activeTrees;
+      const maxCone = coneCount ?? leaves.instanceMatrix?.count ?? activeTrees;
+      leaves.count = Math.min(maxCone, Math.ceil(activeTrees * 0.5));
+      if (neemLeaves) {
+        const maxNeem = neemCount ?? neemLeaves.instanceMatrix?.count ?? 0;
+        neemLeaves.count = Math.min(maxNeem, Math.floor(activeTrees * 0.5));
+      }
+      if (shrubs) {
+        const maxShrub = shrubCount ?? shrubs.instanceMatrix?.count ?? 0;
+        shrubs.count = Math.min(maxShrub, Math.round(maxShrub * density));
+      }
       const treeShadows = !!profile.shadows && (profile.presetKey === 'high' || profile.presetKey === 'ultra');
       trunks.castShadow = treeShadows;
       leaves.castShadow = treeShadows;
+      if (neemLeaves) neemLeaves.castShadow = treeShadows;
     }
 
     if (weatherSystem?.setDensity) {

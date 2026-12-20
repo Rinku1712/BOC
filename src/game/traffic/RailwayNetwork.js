@@ -11,9 +11,18 @@ import {
 import { createCanvasTexture, createPBRTextures, createSignTexture } from '@/utils/proceduralTextures';
 
 const RN_MAT_CACHE = new Map();
+const RN_GEO_CACHE = new Map();
+const getRnGeo = (key, factory) => {
+  let g = RN_GEO_CACHE.get(key);
+  if (!g) {
+    g = factory();
+    RN_GEO_CACHE.set(key, g);
+  }
+  return g;
+};
 const makeMat = (c, opts = {}) => {
   if (!opts.map && opts.emissive === undefined && !opts.transparent) {
-    const k = `${c}|${opts.roughness ?? 0.8}|${opts.metalness ?? 0}`;
+    const k = `${c}|${opts.roughness ?? 0.8}|${opts.metalness ?? 0}|${opts.bumpMap ? `b${opts.bumpScale ?? 0}` : ''}`;
     if (RN_MAT_CACHE.has(k)) return RN_MAT_CACHE.get(k);
     const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...opts });
     RN_MAT_CACHE.set(k, m);
@@ -351,6 +360,12 @@ export class RailwayNetwork {
   }
 
   buildSignals() {
+    const poleGeo = getRnGeo('sig_pole', () => new THREE.CylinderGeometry(0.1, 0.12, 4.6, 6));
+    const boxGeo = getRnGeo('sig_box', () => new THREE.BoxGeometry(0.45, 1.35, 0.36));
+    const bulbGeo = getRnGeo('sig_bulb', () => new THREE.SphereGeometry(0.14, 7, 5));
+    const poleMat = makeMat(0x2a2f38);
+    const boxMat = makeMat(0x111419);
+
     this.tracks.forEach((spec, ti) => {
       const BLOCKS = spec.isRegional ? 16 : 8;
       const blockLen = spec.totalLength / BLOCKS;
@@ -364,17 +379,17 @@ export class RailwayNetwork {
         const sz = p.z + nz * (localTi === 0 ? -2.6 : 2.6);
 
         this.scene.add(
-          makeMesh(new THREE.CylinderGeometry(0.1, 0.12, 4.6, 6), makeMat(0x2a2f38), sx, 2.3, sz, false),
-          makeMesh(new THREE.BoxGeometry(0.45, 1.35, 0.36), makeMat(0x111419), sx, 4.8, sz, false)
+          makeMesh(poleGeo, poleMat, sx, 2.3, sz, false),
+          makeMesh(boxGeo, boxMat, sx, 4.8, sz, false)
         );
 
         const lights = [0xff2a2a, 0xffc02a, 0x2aff5a].map((col) =>
           makeMat(col, { emissive: col, emissiveIntensity: 0 })
         );
         lights.forEach((mat, i) => {
-          this.scene.add(
-            makeMesh(new THREE.SphereGeometry(0.14, 8, 6), mat, sx, 5.2 - i * 0.4, sz, false)
-          );
+          const bulb = makeMesh(bulbGeo, mat, sx, 5.2 - i * 0.4, sz, false);
+          bulb.userData.dynamic = true;
+          this.scene.add(bulb);
         });
         this.signals[ti].push({ blockIndex: b, lights, d });
       }
@@ -383,21 +398,29 @@ export class RailwayNetwork {
 
   addCrossingGate(x, z, rotY, flip, axis) {
     const g = new THREE.Group();
+    g.userData.dynamic = true;
     const arm = new THREE.Group();
     const lm = makeMat(0x550000, { emissive: 0xff0000, emissiveIntensity: 0 });
-    arm.add(makeMesh(new THREE.BoxGeometry(0.14, 0.14, 9.2), makeMat(0xf0f0f0), 0, 0, 4.6, false));
+    const barGeo = getRnGeo('gate_bar', () => new THREE.BoxGeometry(0.14, 0.14, 9.2));
+    const stripeGeo = getRnGeo('gate_stripe', () => new THREE.BoxGeometry(0.16, 0.16, 0.85));
+    const postGeo = getRnGeo('gate_post', () => new THREE.CylinderGeometry(0.18, 0.18, 2.7, 6));
+    const lampGeo = getRnGeo('gate_lamp', () => new THREE.SphereGeometry(0.24, 7, 5));
+
+    arm.add(makeMesh(barGeo, makeMat(0xf0f0f0), 0, 0, 4.6, false));
     for (let i = 0; i < 6; i++) {
-      arm.add(makeMesh(new THREE.BoxGeometry(0.16, 0.16, 0.85), makeMat(0xc0392b), 0, 0, 0.8 + i * 1.5, false));
+      arm.add(makeMesh(stripeGeo, makeMat(0xc0392b), 0, 0, 0.8 + i * 1.5, false));
     }
     arm.rotation.x = -1.4;
     g.add(arm);
     g.position.set(x, 1, z);
     g.rotation.y = rotY + (flip ? Math.PI : 0);
 
+    const lampMesh = makeMesh(lampGeo, lm, x, 2.85, z, false);
+    lampMesh.userData.dynamic = true;
     this.scene.add(
       g,
-      makeMesh(new THREE.CylinderGeometry(0.18, 0.18, 2.7, 6), makeMat(0x3a3f48), x, 1.35, z, false),
-      makeMesh(new THREE.SphereGeometry(0.24, 8, 6), lm, x, 2.85, z, false)
+      makeMesh(postGeo, makeMat(0x3a3f48), x, 1.35, z, false),
+      lampMesh
     );
 
     const colBounds =
@@ -480,24 +503,27 @@ export class RailwayNetwork {
     });
 
     // 3 Platforms (Z = -9.5, 0, +9.5)
+    const pillarGeo = getRnGeo('st_pillar', () => new THREE.CylinderGeometry(0.14, 0.16, 3.7, 7));
+    const benchGeo = getRnGeo('st_bench', () => new THREE.BoxGeometry(2.4, 0.45, 0.65));
+    const pfBoardGeo = getRnGeo('st_pfboard', () => new THREE.PlaneGeometry(1.6, 0.8));
     [-9.5, 0, 9.5].forEach((pz, pIdx) => {
       const pw = pIdx === 1 ? 4.4 : 5.2;
       group.add(
-        makeMesh(new THREE.BoxGeometry(platLen, 1.0, pw), platMat, 0, 0.5, pz),
-        makeMesh(new THREE.BoxGeometry(platLen, 0.06, 0.28), edgeMat, 0, 1.02, pz + (pz > 0 ? -pw / 2 + 0.2 : pw / 2 - 0.2), false)
+        makeMesh(getRnGeo(`st_plat_${pw}`, () => new THREE.BoxGeometry(platLen, 1.0, pw)), platMat, 0, 0.5, pz),
+        makeMesh(getRnGeo(`st_edge`, () => new THREE.BoxGeometry(platLen, 0.06, 0.28)), edgeMat, 0, 1.02, pz + (pz > 0 ? -pw / 2 + 0.2 : pw / 2 - 0.2), false)
       );
       // Platform canopy roof & pillars
-      group.add(makeMesh(new THREE.BoxGeometry(platLen - 8, 0.22, pw - 0.4), roofMat, 0, 4.7, pz));
+      group.add(makeMesh(getRnGeo(`st_canopy_${pw}`, () => new THREE.BoxGeometry(platLen - 8, 0.22, pw - 0.4)), roofMat, 0, 4.7, pz));
       for (let x = -20; x <= 20; x += 10) {
-        group.add(makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 3.7, 8), steelMat, x, 2.85, pz, false));
+        group.add(makeMesh(pillarGeo, steelMat, x, 2.85, pz, false));
       }
       // Benches
       [-14, -4, 6, 16].forEach((bx) => {
-        group.add(makeMesh(new THREE.BoxGeometry(2.4, 0.45, 0.65), makeMat(0x5a3d22), bx, 1.25, pz + (pIdx === 0 ? -1 : 0.4), false));
+        group.add(makeMesh(benchGeo, makeMat(0x5a3d22), bx, 1.25, pz + (pIdx === 0 ? -1 : 0.4), false));
       });
       // Platform Number Board
       const pfTex = createSignTexture(`PF ${pIdx + 1}`, 128, 64, '#f5c400', '#111', 36);
-      const pfBoard = makeMesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: pfTex, side: THREE.DoubleSide }), -18, 3.6, pz, false);
+      const pfBoard = makeMesh(pfBoardGeo, new THREE.MeshBasicMaterial({ map: pfTex, side: THREE.DoubleSide }), -18, 3.6, pz, false);
       group.add(pfBoard);
       const pfBoard2 = pfBoard.clone();
       pfBoard2.position.x = 18;
@@ -506,36 +532,40 @@ export class RailwayNetwork {
 
     // Foot Overbridge (FOB) spanning across all 3 platforms & both tracks
     group.add(
-      makeMesh(new THREE.BoxGeometry(3.4, 0.35, 25), steelMat, 12, 6.2, 0),
-      makeMesh(new THREE.BoxGeometry(3.4, 1.1, 0.15), makeMat(0x2a3442), 12, 6.8, -12.4, false),
-      makeMesh(new THREE.BoxGeometry(3.4, 1.1, 0.15), makeMat(0x2a3442), 12, 6.8, 12.4, false)
+      makeMesh(getRnGeo('fob_deck', () => new THREE.BoxGeometry(3.4, 0.35, 25)), steelMat, 12, 6.2, 0),
+      makeMesh(getRnGeo('fob_rail', () => new THREE.BoxGeometry(3.4, 1.1, 0.15)), makeMat(0x2a3442), 12, 6.8, -12.4, false),
+      makeMesh(getRnGeo('fob_rail', () => new THREE.BoxGeometry(3.4, 1.1, 0.15)), makeMat(0x2a3442), 12, 6.8, 12.4, false)
     );
     // FOB support columns & stairs on outer & city platforms
+    const fobColGeo = getRnGeo('fob_col', () => new THREE.BoxGeometry(0.45, 5.2, 0.45));
+    const fobStairGeo = getRnGeo('fob_stair', () => new THREE.BoxGeometry(5.5, 0.3, 1.8));
     [-9.5, 0, 9.5].forEach((pz) => {
       group.add(
-        makeMesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), steelMat, 10.5, 3.6, pz),
-        makeMesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), steelMat, 13.5, 3.6, pz)
+        makeMesh(fobColGeo, steelMat, 10.5, 3.6, pz),
+        makeMesh(fobColGeo, steelMat, 13.5, 3.6, pz)
       );
-      const stair = makeMesh(new THREE.BoxGeometry(5.5, 0.3, 1.8), makeMat(0x888b92), 15.5, 3.5, pz);
+      const stair = makeMesh(fobStairGeo, makeMat(0x888b92), 15.5, 3.5, pz);
       stair.rotation.z = -0.68;
       group.add(stair);
     });
 
     // Distinct Main Station Building (at local Z = -20.5)
+    const porticoColGeo = getRnGeo('st_portico_col', () => new THREE.CylinderGeometry(0.3, 0.35, 4.4, 8));
+    const tvmGeo = getRnGeo('st_tvm', () => new THREE.BoxGeometry(0.9, 1.9, 0.7));
     group.add(
-      makeMesh(new THREE.BoxGeometry(36, 6.8, 11), wallMat, 0, 3.4, -20.5),
-      makeMesh(new THREE.BoxGeometry(37.4, 0.5, 12.4), roofMat, 0, 7.0, -20.5),
+      makeMesh(getRnGeo('st_main', () => new THREE.BoxGeometry(36, 6.8, 11)), wallMat, 0, 3.4, -20.5),
+      makeMesh(getRnGeo('st_main_roof', () => new THREE.BoxGeometry(37.4, 0.5, 12.4)), roofMat, 0, 7.0, -20.5),
       // Entrance portico
-      makeMesh(new THREE.BoxGeometry(12, 0.4, 5), roofMat, 0, 4.4, -27),
-      makeMesh(new THREE.CylinderGeometry(0.3, 0.35, 4.4, 10), makeMat(0xf0ece0), -5, 2.2, -29),
-      makeMesh(new THREE.CylinderGeometry(0.3, 0.35, 4.4, 10), makeMat(0xf0ece0), 5, 2.2, -29),
+      makeMesh(getRnGeo('st_portico', () => new THREE.BoxGeometry(12, 0.4, 5)), roofMat, 0, 4.4, -27),
+      makeMesh(porticoColGeo, makeMat(0xf0ece0), -5, 2.2, -29),
+      makeMesh(porticoColGeo, makeMat(0xf0ece0), 5, 2.2, -29),
       // Glass entrance doors & ticket windows
-      makeMesh(new THREE.BoxGeometry(6.5, 3.2, 0.25), makeMat(0x1b344d, { roughness: 0.1, metalness: 0.7 }), 0, 1.7, -26.05, false),
+      makeMesh(getRnGeo('st_doors', () => new THREE.BoxGeometry(6.5, 3.2, 0.25)), makeMat(0x1b344d, { roughness: 0.1, metalness: 0.7 }), 0, 1.7, -26.05, false),
       // Ticket Counter Booth inside portico
-      makeMesh(new THREE.BoxGeometry(5.5, 2.2, 1.4), makeMat(0x2d4a6a), -10, 1.1, -14.2),
+      makeMesh(getRnGeo('st_booth', () => new THREE.BoxGeometry(5.5, 2.2, 1.4)), makeMat(0x2d4a6a), -10, 1.1, -14.2),
       // Ticket Vending Machines
-      makeMesh(new THREE.BoxGeometry(0.9, 1.9, 0.7), makeMat(0x1f6feb, { emissive: 0x103a7a, emissiveIntensity: 0.6 }), -5, 1.45, -14.2),
-      makeMesh(new THREE.BoxGeometry(0.9, 1.9, 0.7), makeMat(0x1f6feb, { emissive: 0x103a7a, emissiveIntensity: 0.6 }), -3.6, 1.45, -14.2)
+      makeMesh(tvmGeo, makeMat(0x1f6feb, { emissive: 0x103a7a, emissiveIntensity: 0.6 }), -5, 1.45, -14.2),
+      makeMesh(tvmGeo, makeMat(0x1f6feb, { emissive: 0x103a7a, emissiveIntensity: 0.6 }), -3.6, 1.45, -14.2)
     );
 
     // Architectural Accent per station
@@ -580,36 +610,49 @@ export class RailwayNetwork {
 
     // Station Name Boards (Forecourt + Platform side)
     const signTex = createSignTexture(`${st.hindiName} · ${st.name.toUpperCase()}`, 768, 128, st.accentColor, '#ffffff', 38);
-    const frontSign = makeMesh(new THREE.PlaneGeometry(14, 2.2), new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide }), 0, 5.8, -26.2, false);
+    const nameSignGeo = getRnGeo('st_name_sign', () => new THREE.PlaneGeometry(14, 2.2));
+    const nameSignMat = new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide });
+    const frontSign = makeMesh(nameSignGeo, nameSignMat, 0, 5.8, -26.2, false);
     frontSign.rotation.y = Math.PI;
-    const platSign = makeMesh(new THREE.PlaneGeometry(14, 2.2), new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide }), 0, 5.8, -14.8, false);
+    const platSign = makeMesh(nameSignGeo, nameSignMat, 0, 5.8, -14.8, false);
     group.add(frontSign, platSign);
 
     // Parking Lot + Taxi/Auto Stand + Bus Stop bay in forecourt (local Z = -33)
     const parkMat = makeMat(0x282c34, { roughness: 0.92 });
-    const parkPad = makeMesh(new THREE.PlaneGeometry(42, 14), parkMat, 0, 0.04, -33, false);
+    const parkPad = makeMesh(getRnGeo('st_park_pad', () => new THREE.PlaneGeometry(42, 14)), parkMat, 0, 0.04, -33, false);
     parkPad.rotation.x = -Math.PI / 2;
     group.add(parkPad);
     // Parking bay markings
+    const bayLineGeo = getRnGeo('st_bay_line', () => new THREE.PlaneGeometry(0.16, 4.5));
+    const bayLineMat = makeMat(0xe8d36a);
     for (let px = -16; px <= 16; px += 4) {
-      const line = makeMesh(new THREE.PlaneGeometry(0.16, 4.5), makeMat(0xe8d36a), px, 0.05, -31, false);
+      const line = makeMesh(bayLineGeo, bayLineMat, px, 0.05, -31, false);
       line.rotation.x = -Math.PI / 2;
       group.add(line);
     }
     // Bus shelter & Auto stand sign
+    const shelterPostGeo = getRnGeo('st_sh_post', () => new THREE.BoxGeometry(0.15, 2.8, 0.15));
     group.add(
-      makeMesh(new THREE.BoxGeometry(6, 0.25, 2.4), makeMat(0x1f4e8c), 15, 2.8, -28),
-      makeMesh(new THREE.BoxGeometry(0.15, 2.8, 0.15), steelMat, 12.2, 1.4, -28),
-      makeMesh(new THREE.BoxGeometry(0.15, 2.8, 0.15), steelMat, 17.8, 1.4, -28)
+      makeMesh(getRnGeo('st_sh_roof', () => new THREE.BoxGeometry(6, 0.25, 2.4)), makeMat(0x1f4e8c), 15, 2.8, -28),
+      makeMesh(shelterPostGeo, steelMat, 12.2, 1.4, -28),
+      makeMesh(shelterPostGeo, steelMat, 17.8, 1.4, -28)
     );
     const standTex = createSignTexture('TAXI / AUTO / BUS', 256, 64, '#e8b000', '#111', 26);
-    const standBoard = makeMesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: standTex, side: THREE.DoubleSide }), 15, 3.3, -28, false);
+    const standBoard = makeMesh(
+      getRnGeo('st_stand_sign', () => new THREE.PlaneGeometry(3.2, 0.8)),
+      new THREE.MeshBasicMaterial({ map: standTex, side: THREE.DoubleSide }),
+      15,
+      3.3,
+      -28,
+      false
+    );
     group.add(standBoard);
 
     // Warm canopy lamp fixtures instead of expensive per-station PointLights
     const bulbMat = makeMat(0xfff4d0, { emissive: 0xffd070, emissiveIntensity: 1.2 });
+    const bulbGeo = getRnGeo('st_bulb', () => new THREE.SphereGeometry(0.28, 6, 5));
     [-12, 0, 12].forEach((lx) => {
-      group.add(makeMesh(new THREE.SphereGeometry(0.28, 6, 5), bulbMat, lx, 4.4, -18, false));
+      group.add(makeMesh(bulbGeo, bulbMat, lx, 4.4, -18, false));
     });
 
     this.scene.add(group);

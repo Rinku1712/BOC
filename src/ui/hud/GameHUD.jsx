@@ -202,25 +202,6 @@ export function GameHUD() {
             </div>
           )}
 
-          {/* Traffic Police e-Challan Notification */}
-          {state.challanNotice && (
-            <div className="btc-challan-notice" role="status">
-              <div className="btc-challan-header">
-                <ShieldAlert size={15} />
-                <span>TRAFFIC CHALLAN</span>
-                <span className="btc-challan-status">{state.challanNotice.status}</span>
-              </div>
-              <div className="btc-challan-body">
-                <div>Violation: <strong>{state.challanNotice.violation}</strong></div>
-                <div>Location: {state.challanNotice.location}</div>
-                <div>
-                  Fine: <strong>₹{state.challanNotice.fine.toLocaleString('en-IN')}</strong> ·{' '}
-                  <span className="btc-mono">{state.challanNotice.gameTime}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Bottom-Left: Minimap + Subtle Key Hints */}
           {minimapMode !== 'hidden' && (
             <div className="btc-hud-bl">
@@ -233,9 +214,47 @@ export function GameHUD() {
             </div>
           )}
 
-          {/* Bottom-Right: Active Mission */}
+          {/* Bottom-Right: Active Bus Duty & Mission */}
           {hudVis === 'full' && (
             <div className="btc-hud-br">
+              {state.busDuty?.active && (
+                <div className="btc-bus-duty-box">
+                  <div className="btc-bus-duty-head">
+                    <span className="btc-mission-kicker" style={{ color: '#4ade80' }}>
+                      HARYANA ROADWAYS DUTY
+                    </span>
+                    <button
+                      type="button"
+                      className="btc-bus-end-btn"
+                      onClick={() => gameManager.cancelPaidBusDuty()}
+                    >
+                      End
+                    </button>
+                  </div>
+                  <div className="btc-mission-head">
+                    <span className="btc-mission-title">{state.busDuty.nextStop?.name}</span>
+                    <span className="btc-mission-metric" style={{ color: '#4ade80' }}>
+                      {state.busDuty.nextStop?.distance ?? 0}m
+                    </span>
+                  </div>
+                  <div className="btc-mission-desc">
+                    Boarded: <strong>{state.busDuty.passengers}/{state.busDuty.capacity}</strong> · Stop{' '}
+                    {state.busDuty.currentStopIdx + 1}/{state.busDuty.totalStops} · Safe {state.busDuty.safetyScore}%
+                  </div>
+                  <div className="btc-bus-duty-hint">
+                    {state.busDuty.phase === 'boarding'
+                      ? 'Boarding waiting passengers…'
+                      : state.busDuty.phase === 'dropoff'
+                        ? 'Completing E-Depot drop-off…'
+                        : state.busDuty.isNearStop
+                          ? 'Stop bus inside green ring!'
+                          : state.busDuty.abandonedSeconds
+                            ? `Return to bus (${state.busDuty.abandonedSeconds}s)`
+                            : 'Drive safely to next pickup stop'}
+                  </div>
+                </div>
+              )}
+
               <div className="btc-mission-kicker">MISSION</div>
               {state.openMissions.length > 0 ? (
                 <div className="btc-mission-list">
@@ -263,7 +282,9 @@ export function GameHUD() {
       {!state.paused && !state.activeModal && (
         <>
           {state.interactionPrompt && (
-            <div className="btc-interaction-prompt">{state.interactionPrompt}</div>
+            <div className={`btc-interaction-prompt ${state.vehicleTelemetry ? 'is-above-dash' : ''}`}>
+              {state.interactionPrompt}
+            </div>
           )}
           <VehicleDashboard telemetry={state.vehicleTelemetry} />
         </>

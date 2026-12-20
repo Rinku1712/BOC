@@ -8,9 +8,9 @@ import { isBlockedRegionalVegetation, REGIONAL_ROAD_SEGMENTS } from '@/game/worl
 
 const MAT_CACHE = new Map();
 const makeMat = (c, opts = {}) => {
-  const hasDynamicProps = opts.map || opts.bumpMap || opts.roughnessMap || opts.emissive !== undefined || opts.transparent;
+  const hasDynamicProps = opts.map || opts.roughnessMap || opts.emissive !== undefined || opts.transparent;
   if (!hasDynamicProps) {
-    const key = `${c}|${opts.roughness ?? 0.85}|${opts.metalness ?? 0}`;
+    const key = `${c}|${opts.roughness ?? 0.85}|${opts.metalness ?? 0}|${opts.bumpMap ? `b${opts.bumpScale ?? 0}` : ''}`;
     if (MAT_CACHE.has(key)) return MAT_CACHE.get(key);
     const mat = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...opts });
     MAT_CACHE.set(key, mat);
@@ -20,6 +20,10 @@ const makeMat = (c, opts = {}) => {
 };
 
 const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+const ROOF_TANK_GEO = new THREE.CylinderGeometry(0.65, 0.65, 1.35, 8);
+const KOTHI_PILLAR_GEO = new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7);
+const VILLAGE_POST_GEO = new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6);
+const MATKA_GEO = new THREE.SphereGeometry(0.32, 8, 6);
 
 const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = true, tier = null) => {
   const o = new THREE.Mesh(g, m);
@@ -552,7 +556,7 @@ export function buildEnvironment(scene, collisionSystem) {
     addDetailBox(w + 0.3, 0.55, d + 0.3, cachedMat(trim), x, h + 0.25, z);
     scene.add(
       makeMesh(
-        new THREE.CylinderGeometry(0.65, 0.65, 1.35, 8),
+        ROOF_TANK_GEO,
         absIdx % 2 ? blueTankMat : tankMat,
         x - w * 0.22,
         h + 1.0,
@@ -596,8 +600,8 @@ export function buildEnvironment(scene, collisionSystem) {
     if (isKothi) {
       addDetailBox(w * 0.45, 0.3, 4.4, cachedMat(0xe2ddd2), x - w * 0.22, 3.4, z + d / 2 + 2.2);
       scene.add(
-        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), cachedMat(0xd6d2c8), x - w * 0.4, 1.7, z + d / 2 + 4.0, false, 'detail'),
-        makeMesh(new THREE.CylinderGeometry(0.18, 0.2, 3.4, 7), cachedMat(0xd6d2c8), x - w * 0.04, 1.7, z + d / 2 + 4.0, false, 'detail')
+        makeMesh(KOTHI_PILLAR_GEO, cachedMat(0xd6d2c8), x - w * 0.4, 1.7, z + d / 2 + 4.0, false, 'detail'),
+        makeMesh(KOTHI_PILLAR_GEO, cachedMat(0xd6d2c8), x - w * 0.04, 1.7, z + d / 2 + 4.0, false, 'detail')
       );
       addDetailBox(w * 0.3, h * 0.85, 0.14, cachedMat(0x8d5b3c), x + w * 0.25, h * 0.45, z + d / 2 + 0.06);
       // Small front green lawn strip inside compound + illuminated gate pillars
@@ -630,10 +634,10 @@ export function buildEnvironment(scene, collisionSystem) {
     addDetailBox(10.4, 0.95, 0.25, brickMat, vx, 0.48, vz + 7.6);
     addDetailBox(1.3, 1.8, 0.14, woodMat, vx + 1.4, 1.1, vz + 4.05);
     scene.add(
-      makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx - 3.6, 1.65, vz + 6.7, false, 'detail'),
-      makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx, 1.65, vz + 6.7, false, 'detail'),
-      makeMesh(new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6), woodMat, vx + 3.6, 1.65, vz + 6.7, false, 'detail'),
-      makeMesh(new THREE.SphereGeometry(0.32, 8, 6), brickMat, vx + 3.1, 0.65, vz + 5.5, false, 'detail')
+      makeMesh(VILLAGE_POST_GEO, woodMat, vx - 3.6, 1.65, vz + 6.7, false, 'detail'),
+      makeMesh(VILLAGE_POST_GEO, woodMat, vx, 1.65, vz + 6.7, false, 'detail'),
+      makeMesh(VILLAGE_POST_GEO, woodMat, vx + 3.6, 1.65, vz + 6.7, false, 'detail'),
+      makeMesh(MATKA_GEO, brickMat, vx + 3.1, 0.65, vz + 5.5, false, 'detail')
     );
   };
 
@@ -1114,7 +1118,17 @@ export function buildEnvironment(scene, collisionSystem) {
     mmItems,
     orbs,
     markObjs,
-    treeMeshes: { trunks, leaves, totalTrees: tc, positions: treePositions },
+    treeMeshes: {
+      trunks,
+      leaves,
+      coneCount: tcCone,
+      neemLeaves,
+      neemCount: tcNeem,
+      shrubs,
+      shrubCount: scCount,
+      totalTrees: tc,
+      positions: treePositions,
+    },
     materials: { windowMat, lampMat, roadMat },
     pbr,
   };

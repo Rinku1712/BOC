@@ -11,6 +11,20 @@ export const REGIONAL_ROAD_SEGMENTS = [
   { x0: -126, z0: -580, x1: 300, z1: -580, hw: 5.5 }, // NH-44 Karnal Interchange Link (joins Expressway service rd <-> Karnal Entry Toll)
   { x0: -5, z0: 590, x1: 300, z1: 590, hw: 5.5 }, // NH-44 Sonipat Interchange Link (joins Expressway service rd <-> Sonipat Entry Toll)
   { x0: 416, z0: -25, x1: 416, z1: 25, hw: 5.5 }, // Barsat Interchange Feeder connecting elevated slip ramps to Barsat Road z=0
+  // Karnal–Sonipat Flyover Adjacent Service Lanes & Township Connectors
+  { x0: 332, z0: -740, x1: 332, z1: -275, hw: 4.8 }, // Gharaunda Flyover East Service Ave
+  { x0: 462, z0: -740, x1: 462, z1: -275, hw: 4.8 }, // Gharaunda Outer Colony Blvd
+  { x0: 180, z0: -580, x1: 180, z1: -275, hw: 4.5 }, // Gharaunda West Enclave St
+  { x0: 295, z0: -740, x1: 462, z1: -740, hw: 4.8 }, // North Enclave Cross Connector
+  { x0: 300, z0: -580, x1: 462, z1: -580, hw: 5.0 }, // Gharaunda Interchange Market Ave
+  { x0: 180, z0: -440, x1: 462, z1: -440, hw: 4.8 }, // Gharaunda Flyover Underpass Blvd
+  { x0: 332, z0: 175, x1: 332, z1: 720, hw: 4.8 }, // Samalkha Flyover East Service Ave
+  { x0: 462, z0: 175, x1: 462, z1: 720, hw: 4.8 }, // Samalkha Outer Colony Blvd
+  { x0: 205, z0: 460, x1: 205, z1: 590, hw: 4.8 }, // Samalkha West Enclave Link
+  { x0: 205, z0: 350, x1: 462, z1: 350, hw: 4.8 }, // Samalkha Flyover Underpass Blvd
+  { x0: 355, z0: 460, x1: 462, z1: 460, hw: 5.0 }, // Sewah NH-44 East Extension
+  { x0: 300, z0: 590, x1: 462, z1: 590, hw: 5.0 }, // Sonipat Interchange East Connector
+  { x0: 0, z0: 720, x1: 462, z1: 720, hw: 4.8 }, // Samalkha South Ring Connector
   // Karnal City Grid Roads (z = -1200 .. -860)
   { x0: 0, z0: -1046, x1: 0, z1: -855, hw: 5.5 }, // Karnal Mall Road (stops south of rail)
   { x0: 120, z0: -1210, x1: 120, z1: -855, hw: 5 }, // Sector 12 Spine
@@ -139,6 +153,21 @@ export function buildRegionalCities({
   addRoadTo(highwayGroup, 305, 11, 147.5, 590); // NH-44 Sonipat Interchange Link (-5 .. +300) before Sonipat Entrance Toll
   addRoadTo(highwayGroup, 11, 52, 416, 0); // Panipat Barsat Interchange Ramp Feeder linking z=-21 & z=+21 onto Barsat Rd
 
+  // Karnal–Sonipat Flyover East & West Service Corridors (strictly clear of x=295 piers & rail loops)
+  addRoadTo(highwayGroup, 9.6, 465, 332, -507.5); // Gharaunda East Service Ave (z=-740..-275)
+  addRoadTo(highwayGroup, 9.6, 465, 462, -507.5); // Gharaunda Outer Colony Blvd (z=-740..-275)
+  addRoadTo(highwayGroup, 9.0, 305, 180, -427.5); // Gharaunda West Enclave St (z=-580..-275)
+  addRoadTo(highwayGroup, 167, 9.6, 378.5, -740); // North Enclave Cross Connector (x=295..462)
+  addRoadTo(highwayGroup, 162, 10, 381, -580); // Gharaunda Interchange Market Ave (x=300..462)
+  addRoadTo(highwayGroup, 282, 9.6, 321, -440); // Gharaunda Flyover Underpass Blvd (x=180..462)
+  addRoadTo(highwayGroup, 9.6, 545, 332, 447.5); // Samalkha East Service Ave (z=175..720)
+  addRoadTo(highwayGroup, 9.6, 545, 462, 447.5); // Samalkha Outer Colony Blvd (z=175..720)
+  addRoadTo(highwayGroup, 9.6, 130, 205, 525); // Samalkha West Enclave Link (z=460..590)
+  addRoadTo(highwayGroup, 257, 9.6, 333.5, 350); // Samalkha Flyover Underpass Blvd (x=205..462)
+  addRoadTo(highwayGroup, 107, 10, 408.5, 460); // Sewah NH-44 East Extension (x=355..462)
+  addRoadTo(highwayGroup, 162, 10, 381, 590); // Sonipat Interchange East Connector (x=300..462)
+  addRoadTo(highwayGroup, 462, 9.6, 231, 720); // Samalkha South Ring Connector (x=0..462)
+
   // Highway Direction & Welcome Boards (Panipat <-> Karnal <-> Sonipat)
   addSignTo(highwayGroup, 'BARSAT INTERCHANGE · KARNAL / SONIPAT ↑', 428, -14, -Math.PI / 2, '#1e3a8a', '#fff', 4.8);
   addSignTo(highwayGroup, '← KARNAL TOLL PLAZA · EXPRESSWAY →', -80, -568, 0, '#0f766e', '#fff', 4.8);
@@ -157,11 +186,11 @@ export function buildRegionalCities({
     [-250, -720, 75, 110],
     [110, -560, 120, 120],
     [110, -720, 120, 120],
-    [435, -620, 120, 150],
+    [535, -620, 84, 150],
     [-245, 580, 95, 130],
     [-245, 740, 95, 130],
     [140, 620, 110, 140],
-    [445, 620, 125, 160],
+    [535, 620, 84, 160],
   ].forEach(([fx, fz, fw, fd], idx) => {
     const plot = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), fieldMats[idx % fieldMats.length]);
     plot.rotation.x = -Math.PI / 2;
@@ -595,8 +624,10 @@ export function buildRegionalCities({
     [18, -510, 1.0],
     [18, -625, 1.1],
     [18, -735, 1.0],
-    [325, -480, 1.05],
-    [325, -640, 1.1],
+    [321, -485, 1.0],
+    [321, -645, 1.05],
+    [321, 275, 1.0],
+    [321, 640, 1.05],
     [-198, 540, 1.05],
     [-198, 660, 1.1],
     [-198, 760, 1.0],
@@ -605,6 +636,141 @@ export function buildRegionalCities({
     [45, 745, 1.05],
   ];
   populateCityUtilities(highwayGroup, [], [], 0, hwyTrees);
+
+  // =========================================================
+  // 4. KARNAL–SONIPAT FLYOVER SURROUNDING TOWNSHIPS (NORTH & SOUTH ENCLAVES)
+  // =========================================================
+  // 4A. North Flyover Corridor — Gharaunda Highway Enclave (z = -730 .. -300)
+  // Highway Dhaba & Tea Hub
+  addBoxTo(highwayGroup, 22, 5.0, 14, makeMat(0x9a3412), 368, 2.5, -556, true);
+  addBoxTo(highwayGroup, 24, 0.45, 16, makeMat(0xd97706), 368, 5.2, -556, false);
+  addSignTo(highwayGroup, 'PAHALWAN NH-44 DHABA · चाय & खाना', 368, -563.6, Math.PI, '#7c2d12', '#fef08a', 4.6, 11, 1.3);
+  interactionSystem?.addSpot?.({
+    x: 368,
+    z: -566,
+    r: 4.5,
+    label: '[E] Eat at Pahalwan NH-44 Dhaba',
+    fn: () => callbacks?.openFood?.(),
+  });
+
+  // Petrol Pump + Fast EV Charging Plaza (North Flyover Corridor)
+  buildPetrolPump(highwayGroup, 368, -468, 'INDIANOIL & EV CHARGE · GHARAUDA', '#0b6b3a');
+  addBoxTo(highwayGroup, 0.8, 1.8, 0.7, makeMat(0x16a34a), 380, 0.9, -468, true, 'detail');
+  addBoxTo(highwayGroup, 0.8, 1.8, 0.7, makeMat(0x16a34a), 383, 0.9, -468, true, 'detail');
+  addSignTo(highwayGroup, 'FAST EV CHARGER', 381.5, -464, 0, '#14532d', '#4ade80', 2.9, 4.2, 0.75);
+
+  // Gharaunda Flyover Bus Stop (facing x=332 Service Ave -> active Bus Duty pickup stop)
+  buildBusStopShelter(highwayGroup, 340, -534, 0, 'GHARAUNDA FLYOVER BUS STOP · हरियाणा रोडवेज', '#15803d');
+
+  // Commercial Market Strip (x = 352..446 along z = -602 & z = -418, clear of roads)
+  [
+    [354, -602, 'HARYANA TRACTOR & AUTO', 0x1d4ed8, true],
+    [396, -602, 'GHARAUNDA KIRANA & DAIRY', 0x0f766e, true],
+    [438, -602, 'ROYAL SWEETS & BAKERY', 0xb45309, true],
+    [398, -418, 'SHARMA MEDICAL STORE', 0xdc2626, false],
+    [438, -418, 'HIGHWAY TYRES & SPARES', 0x334155, false],
+  ].forEach(([sx, sz, sName, sCol, facingN]) => {
+    buildCityShop(highwayGroup, sx, sz, 15, 11, sName, sCol, '#0f766e', facingN);
+  });
+
+  // Landscaped Pocket Park in Gharaunda Enclave (412, -508)
+  addBoxTo(highwayGroup, 36, 0.12, 32, makeMat(0x2e6f38), 412, 0.06, -508, false);
+  addBoxTo(highwayGroup, 4, 0.45, 0.8, woodMat, 405, 0.25, -508, false, 'detail');
+  addBoxTo(highwayGroup, 4, 0.45, 0.8, woodMat, 419, 0.25, -508, false, 'detail');
+
+  // Gharaunda Residential Colonies (West & East of x=295 Flyover)
+  [
+    [220, -495, 11, 10, 8.0, 'middle'],
+    [254, -495, 12, 10, 10.6, 'kothi'],
+    [220, -370, 10, 9, 5.2, 'small'],
+    [254, -370, 11, 9, 7.8, 'middle'],
+    [364, -692, 11, 10, 8.2, 'middle'],
+    [402, -692, 12, 10, 10.5, 'kothi'],
+    [438, -692, 10, 9, 5.4, 'small'],
+    [364, -346, 12, 10, 10.4, 'kothi'],
+    [402, -346, 11, 9, 7.8, 'middle'],
+    [438, -346, 10, 9, 5.2, 'small'],
+    [402, -646, 11, 9, 7.6, 'middle'],
+    [438, -646, 10, 9, 5.2, 'small'],
+  ].forEach(([hx, hz, hw, hd, hh, st], i) => buildCityHouse(highwayGroup, hx, hz, hw, hd, hh, i, st, kPalette));
+
+  // 4B. South Flyover Corridor — Samalkha Township & Services (z = +240 .. +700)
+  // Apna Haryana Dhaba & Chai Point
+  addBoxTo(highwayGroup, 22, 5.0, 14, makeMat(0x9a3412), 372, 2.5, 490, true);
+  addBoxTo(highwayGroup, 24, 0.45, 16, makeMat(0xd97706), 372, 5.2, 490, false);
+  addSignTo(highwayGroup, 'APNA HARYANA DHABA · चाय & परांठा', 372, 482.4, Math.PI, '#7c2d12', '#fef08a', 4.6, 11.5, 1.3);
+  interactionSystem?.addSpot?.({
+    x: 372,
+    z: 480,
+    r: 4.5,
+    label: '[E] Eat at Apna Haryana Dhaba',
+    fn: () => callbacks?.openFood?.(),
+  });
+
+  // Bharat Petroleum + EV Supercharging Hub (South Flyover Corridor)
+  buildPetrolPump(highwayGroup, 372, 392, 'BHARAT FUEL & EV HUB · SAMALKHA', '#ca8a04');
+  addBoxTo(highwayGroup, 0.8, 1.8, 0.7, makeMat(0x16a34a), 384, 0.9, 392, true, 'detail');
+  addBoxTo(highwayGroup, 0.8, 1.8, 0.7, makeMat(0x16a34a), 387, 0.9, 392, true, 'detail');
+  addSignTo(highwayGroup, 'EV FAST CHARGE', 385.5, 396, 0, '#14532d', '#4ade80', 2.9, 4.2, 0.75);
+
+  // Samalkha Flyover Bus Stop (facing x=332 Service Ave -> active Bus Duty pickup stop)
+  buildBusStopShelter(highwayGroup, 340, 514, 0, 'SAMALKHA FLYOVER BUS STOP · हरियाणा रोडवेज', '#15803d');
+
+  // Commercial Shops & Showrooms along Samalkha Service & Market Streets
+  [
+    [354, 438, 'SAMALKHA AUTO SHOWROOM', 0x1d4ed8, false],
+    [408, 438, 'HARYANA HANDLOOM EMPORIUM', 0x7e22ce, false],
+    [438, 438, 'LAXMI MEDICAL & KIRANA', 0xdc2626, false],
+    [354, 566, 'BIKANER SWEETS & LASSI', 0xb45309, true],
+    [398, 566, 'FLYOVER TEA STALL · चाय', 0xd97706, true],
+    [438, 566, 'SAMALKHA SABZI & FRUIT SHOP', 0x16a34a, true],
+  ].forEach(([sx, sz, sName, sCol, facingN]) => {
+    buildCityShop(highwayGroup, sx, sz, 15, 11, sName, sCol, '#9a3412', facingN);
+  });
+
+  // Landscaped Park in Samalkha Enclave (422, 395)
+  addBoxTo(highwayGroup, 30, 0.12, 26, makeMat(0x2e6f38), 422, 0.06, 395, false);
+  addBoxTo(highwayGroup, 4, 0.45, 0.8, woodMat, 422, 0.25, 395, false, 'detail');
+
+  // Samalkha Residential Enclaves (East & West of x=295 Flyover, clear of Airport z=220..308 & Sewah Bus Stand)
+  [
+    [364, 265, 11, 10, 8.0, 'middle'],
+    [402, 265, 12, 10, 10.6, 'kothi'],
+    [438, 265, 10, 9, 5.2, 'small'],
+    [364, 312, 10, 9, 5.4, 'small'],
+    [402, 312, 11, 9, 7.8, 'middle'],
+    [438, 312, 12, 10, 10.4, 'kothi'],
+    [235, 395, 11, 10, 7.8, 'middle'],
+    [260, 520, 10, 9, 5.2, 'small'],
+    [364, 650, 12, 10, 10.6, 'kothi'],
+    [402, 650, 11, 10, 8.0, 'middle'],
+    [438, 650, 10, 9, 4.4, 'village'],
+    [245, 650, 11, 9, 5.4, 'small'],
+  ].forEach(([hx, hz, hw, hd, hh, st], i) => buildCityHouse(highwayGroup, hx, hz, hw, hd, hh, i + 1, st, sPalette));
+
+  // Streetlights & Instanced Park Trees across both Flyover Enclaves
+  const flyCorridorLamps = [];
+  for (let lz = -715; lz <= -305; lz += 48) {
+    flyCorridorLamps.push([324, lz], [454, lz]);
+  }
+  for (let lz = 215; lz <= 695; lz += 48) {
+    flyCorridorLamps.push([324, lz], [454, lz]);
+  }
+  const flyCorridorTrees = [
+    [400, -502, 1.05],
+    [424, -514, 0.95],
+    [388, -516, 1.0],
+    [348, -662, 1.05],
+    [348, -382, 0.95],
+    [412, 388, 1.05],
+    [430, 402, 0.95],
+    [348, 290, 1.0],
+    [348, 622, 1.05],
+    [230, 622, 0.95],
+    [230, -540, 1.0],
+    [230, -405, 0.95],
+  ];
+  populateCityUtilities(highwayGroup, flyCorridorLamps, [345, 385, 425, 455], -530, flyCorridorTrees);
 
   return {
     karnalGroup,

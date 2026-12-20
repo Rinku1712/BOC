@@ -437,6 +437,7 @@ export function buildDealerships({
         if (!sr.loaded) {
           sr.loaded = true;
           sr.group = sr.hydrate();
+          if (sr.group) sr.group.userData.dynamic = true;
           scene.add(sr.group);
         }
         if (sr.group) sr.group.visible = true;

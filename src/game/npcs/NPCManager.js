@@ -68,6 +68,7 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
   const hScale = st.heightScale || (elder ? 0.96 : 1.0);
 
   const g = new THREE.Group();
+  g.userData.isNpc = true;
   const shirtM = makeMat(st.shirt);
   const pantsM = makeMat(finalPants);
   const skinM = makeMat(skinColor, { roughness: 0.6 });
@@ -123,21 +124,26 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     -0.01
   );
   headGroup.add(cranium, hairMesh);
+  const detailMeshes = [];
   const eyeGeo = getCachedGeo('eye', () => new THREE.SphereGeometry(0.024, 5, 4));
   const earGeo = getCachedGeo('ear', () => new THREE.SphereGeometry(0.032, 5, 4));
   const noseGeo = getCachedGeo('nose', () => new THREE.BoxGeometry(0.026, 0.055, 0.032));
   const browGeo = getCachedGeo('brow', () => new THREE.BoxGeometry(0.044, 0.012, 0.014));
   const eyeMat = makeMat(0x111111);
   [-1, 1].forEach((s) => {
-    headGroup.add(
-      makeMesh(eyeGeo, eyeMat, s * 0.06, 0.02, 0.155, false),
-      makeMesh(browGeo, makeMat(hairCol), s * 0.06, 0.052, 0.16, false),
-      makeMesh(earGeo, skinM, s * 0.165, -0.01, 0, false)
-    );
+    const eye = makeMesh(eyeGeo, eyeMat, s * 0.06, 0.02, 0.155, false);
+    const brow = makeMesh(browGeo, makeMat(hairCol), s * 0.06, 0.052, 0.16, false);
+    const ear = makeMesh(earGeo, skinM, s * 0.165, -0.01, 0, false);
+    detailMeshes.push(eye, brow, ear);
+    headGroup.add(eye, brow, ear);
   });
-  headGroup.add(makeMesh(noseGeo, skinM, 0, -0.01, 0.17, false));
+  const nose = makeMesh(noseGeo, skinM, 0, -0.01, 0.17, false);
+  detailMeshes.push(nose);
+  headGroup.add(nose);
   if (st.moustache || elder) {
-    headGroup.add(makeMesh(getCachedGeo('stache', () => new THREE.BoxGeometry(0.085, 0.018, 0.022)), makeMat(hairCol), 0, -0.048, 0.168, false));
+    const stache = makeMesh(getCachedGeo('stache', () => new THREE.BoxGeometry(0.085, 0.018, 0.022)), makeMat(hairCol), 0, -0.048, 0.168, false);
+    detailMeshes.push(stache);
+    headGroup.add(stache);
   }
   if (st.pagri) {
     const pagriMat = makeMat(st.pagri, { roughness: 0.75 });
@@ -244,7 +250,18 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     ph: phaseOffset,
     usingPhone,
     idleBehavior,
+    detailMeshes,
+    _lodDetail: true,
   };
+}
+
+function setNpcDetailLod(o, showDetail) {
+  if (!o?.detailMeshes || o._lodDetail === showDetail) return;
+  o._lodDetail = showDetail;
+  const arr = o.detailMeshes;
+  for (let i = 0; i < arr.length; i++) {
+    arr[i].visible = showDetail;
+  }
 }
 
 function animateWalkPose(o, t, speedScale = 1) {
@@ -267,6 +284,7 @@ export class NPCManager {
     this.mandiWalkers = [];
     this.districtWalkers = [];
     this.staticPeople = [];
+    this.stationPassengers = [];
     this.npcDensity = 1;
     this.npcCullDist = 185;
     this.frameCounter = 0;
@@ -371,6 +389,13 @@ export class NPCManager {
       ph: this.rnd() * 6,
       carry,
     });
+    // Barsat Road & Karnal–Sonipat Flyover Enclave Pedestrians (distance-culled cleanly)
+    this.addDistrictWalker(350, -586, 442, -586);
+    this.addDistrictWalker(338, -545, 338, -460);
+    this.addDistrictWalker(350, -434, 440, -434);
+    this.addDistrictWalker(348, 452, 442, 452);
+    this.addDistrictWalker(338, 360, 338, 520);
+    this.addDistrictWalker(350, 582, 440, 582);
   }
 
   addDistrictWalker(x0, z0, x1, z1) {
@@ -434,10 +459,13 @@ export class NPCManager {
       { role, usingPhone: this.rnd() < 0.35, idleBehavior: 'wait' }
     );
     o.g.position.set(hx, y, hz);
-    return { o, hx, hz, dx, dz, y, s: 'w' };
+    const entry = { o, hx, hz, dx, dz, y, s: 'w', _culled: false };
+    this.stationPassengers.push(entry);
+    return entry;
   }
 
   stepStationPassenger(p, ph, dt) {
+    if (p._culled) return;
     if (ph === 1 && p.s === 'h') {
       p.s = 'o';
       p.o.g.visible = true;
@@ -498,6 +526,7 @@ export class NPCManager {
     this.frameCounter++;
     const cullSq = this.npcCullDist * this.npcCullDist;
     const nearAnimSq = 42 * 42;
+    const lodSq = Math.min(24, this.npcCullDist * 0.52) ** 2;
     const { drivingCar = null, collisionSystem = null } = extra;
     let nearNpc = null;
 
@@ -544,6 +573,7 @@ export class NPCManager {
         const dSq = dx * dx + dz * dz;
         g.visible = dSq <= cullSq;
         if (!g.visible) continue;
+        setNpcDetailLod(p.o, dSq <= lodSq);
 
         const d = Math.sqrt(dSq);
         if (d < 10) {
@@ -579,6 +609,7 @@ export class NPCManager {
       const dSq = (rawPx - playerX) ** 2 + (rawPz - playerZ) ** 2;
       g.visible = dSq <= cullSq;
       if (!g.visible) continue;
+      setNpcDetailLod(p.o, dSq <= lodSq);
 
       const [px, pz] = avoidVehiclesAndWalls(p, rawPx, rawPz, p.ax ? p.dir : 0, p.ax ? 0 : p.dir);
       g.position.set(px, 0, pz);
@@ -606,6 +637,7 @@ export class NPCManager {
       const dSq = (w.x - playerX) ** 2 + (w.z - playerZ) ** 2;
       w.o.g.visible = dSq <= cullSq;
       if (!w.o.g.visible) continue;
+      setNpcDetailLod(w.o, dSq <= lodSq);
 
       const [wxM, wzM] = avoidVehiclesAndWalls(w, w.x, w.z, w.d, 0);
       w.o.g.position.set(wxM, 0, wzM);
@@ -650,6 +682,7 @@ export class NPCManager {
       const dSq = (rawWx - playerX) ** 2 + (rawWz - playerZ) ** 2;
       w.o.g.visible = dSq <= cullSq;
       if (!w.o.g.visible) continue;
+      setNpcDetailLod(w.o, dSq <= lodSq);
 
       // Personal-space spread from nearby fellow pedestrians + vehicle/wall avoidance
       let sepX = rawWx;
@@ -677,11 +710,21 @@ export class NPCManager {
       }
     }
 
-    // Distance-cull static NPCs beyond view range too
+    // Distance-cull static NPCs & station/bus-stand passengers + apply face-detail LOD
     for (let i = 0; i < this.staticPeople.length; i++) {
       const sp = this.staticPeople[i];
       const dSq = (sp.g.position.x - playerX) ** 2 + (sp.g.position.z - playerZ) ** 2;
-      sp.g.visible = dSq <= cullSq;
+      const vis = dSq <= cullSq;
+      sp.g.visible = vis;
+      if (vis) setNpcDetailLod(sp, dSq <= lodSq);
+    }
+    for (let i = 0; i < this.stationPassengers.length; i++) {
+      const st = this.stationPassengers[i];
+      const dSq = (st.o.g.position.x - playerX) ** 2 + (st.o.g.position.z - playerZ) ** 2;
+      st._culled = dSq > cullSq;
+      const vis = !st._culled && st.s !== 'h';
+      st.o.g.visible = vis;
+      if (vis) setNpcDetailLod(st.o, dSq <= lodSq);
     }
 
     return nearNpc;

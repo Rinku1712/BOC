@@ -4,6 +4,7 @@ import { LAKE_CENTER } from '@/constants/gameConstants';
 import { riverCenterX, riverHalfWidth, isOnBridge } from '@/constants/worldLocations';
 import { PANIPAT_FLYOVERS, evaluateFlyoverAt } from '@/game/systems/CollisionSystem';
 import { normalizeAngle } from '@/utils/math';
+import { SHARED_AI_LIGHTS } from './cars/CarFactory';
 
 export class VehicleController {
   constructor(scene) {
@@ -173,14 +174,18 @@ export class VehicleController {
     const hiBeam = this.headlightMode === 2;
     const isOn = this.headlightMode !== 3 && (night || this.headlightMode > 0);
 
-    allCars.forEach((c) => {
+    SHARED_AI_LIGHTS.hl.emissiveIntensity = night ? 1.8 : 0;
+    SHARED_AI_LIGHTS.bl.emissiveIntensity = night ? 0.55 : 0.2;
+
+    for (let i = 0; i < allCars.length; i++) {
+      const c = allCars[i];
       if (c === drivingCar) {
         c.userData.hl.emissiveIntensity = isOn ? (hiBeam ? 2.6 : 1.8) : 0;
-      } else {
+      } else if (!c.userData._sharedLights) {
         c.userData.hl.emissiveIntensity = night ? 1.8 : 0;
         if (c.userData.bl) c.userData.bl.emissiveIntensity = night ? 0.55 : 0.2;
       }
-    });
+    }
 
     if (drivingCar) {
       const u = drivingCar.userData;

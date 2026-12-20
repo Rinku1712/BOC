@@ -758,6 +758,7 @@ export function buildInteriors({
       if (!item.loaded && d < 105) {
         item.loaded = true;
         item.group = item.hydrate();
+        if (item.group) item.group.userData.dynamic = true;
         scene.add(item.group);
       }
       if (item.loaded && item.group) {

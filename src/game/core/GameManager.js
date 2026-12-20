@@ -40,6 +40,7 @@ import { TrafficManager } from '@/game/traffic/TrafficManager';
 import { ChallanSystem } from '@/game/systems/ChallanSystem';
 import { WorldManager } from '@/game/world/WorldManager';
 import { MissionManager } from '@/game/missions/MissionManager';
+import { BusDutySystem } from '@/game/missions/BusDutySystem';
 import { PHONE_STORY_EVENTS } from '@/game/data/missions/missionsData';
 
 const PHONE_EVENT_MAP = Object.fromEntries(PHONE_STORY_EVENTS.map((e) => [e.id, e]));
@@ -103,6 +104,7 @@ export class GameManager {
     this.railwaySystem = null;
     this.trafficManager = null;
     this.missionManager = null;
+    this.busDutySystem = null;
 
     this.nearNpc = null;
     this.nearCar = null;
@@ -141,11 +143,13 @@ export class GameManager {
     const protectedSet = new Set([
       ...(this.worldManager.interiors?.rooms || []).map((r) => r.roof),
       ...(this.worldManager.env?.markObjs || []),
+      this.playerController?.rig?.group,
       this.worldManager.water?.lakeGlint,
       this.worldManager.water?.riverGlint,
       this.dayNightSystem?.sunMesh,
       this.dayNightSystem?.haloMesh,
       this.dayNightSystem?.moonMesh,
+      this.dayNightSystem?.stars,
     ].filter(Boolean));
     this.worldStreaming.indexScene(this.scene, protectedSet);
   }
@@ -257,6 +261,7 @@ export class GameManager {
     this.weatherSystem = new WeatherSystem(scene);
     this.trafficSignals = new TrafficSignals(scene);
     this.missionManager = new MissionManager(scene);
+    this.busDutySystem = new BusDutySystem(scene);
     this.worldManager = new WorldManager({
       scene,
       collisionSystem: this.collisionSystem,
@@ -311,6 +316,20 @@ export class GameManager {
     this.challanSystem = new ChallanSystem({ scene, npcManager: this.npcManager, audioSystem: this.audio });
     this._indexWorldChunks();
     this.applySettings(this.settings);
+    const prof = this.effectiveProfile;
+    this.worldManager?.regional?.updateVisibility?.(this.player.z);
+    this.vehicleManager?.updateVisibility?.(this.player.x, this.player.z, prof.midCullDist, prof.detailCullDist);
+    this.npcManager?.update?.(0, this.player.x, this.player.z);
+    this.wildlifeManager?.update?.(0, this.player.x, this.player.z);
+    this.railwaySystem?.update?.(0, { player: this.player, drivingCar: null, exitCar: () => { }, toast: () => { } });
+    this.trafficManager?.update?.(0, {
+      player: this.player,
+      drivingCar: null,
+      ewLight: this.trafficSignals?.getEWState?.() || 'G',
+      barClosed: false,
+      toast: () => { },
+    });
+    this.worldStreaming.update(this.player.x, this.player.z, prof.detailCullDist, performance.now(), prof.midCullDist);
     this._emitBootState({
       loading: false,
       coreReady: true,
@@ -600,6 +619,7 @@ export class GameManager {
       this.playerController.swimming = false;
     }
     this.navigationSystem?.clearWaypoint();
+    this.busDutySystem?.cancelDuty(null, null);
     if (this.challanSystem) {
       this.challanSystem.activeNotice = null;
       this.challanSystem.noticeTimer = 0;
@@ -671,6 +691,7 @@ export class GameManager {
 
   clearWaypoint() {
     this.navigationSystem?.clearWaypoint();
+    this.busDutySystem?.cancelDuty(null, null);
     this.emitSnapshot(true);
   }
 
@@ -1229,9 +1250,7 @@ export class GameManager {
       return;
     }
     if (this.nearCar) {
-      this.trafficManager?.claimVehicle(this.nearCar);
-      this.vehicleManager?.enterCar(this.nearCar, this.player, (m) => this.toast(m));
-      this.emitSnapshot(true);
+      this.enterVehicleCar(this.nearCar);
     }
   }
 
@@ -1281,10 +1300,46 @@ export class GameManager {
       return;
     }
     if (this.nearCar) {
-      this.trafficManager?.claimVehicle(this.nearCar);
-      this.vehicleManager?.enterCar(this.nearCar, this.player, (m) => this.toast(m));
-      this.emitSnapshot(true);
+      this.enterVehicleCar(this.nearCar);
     }
+  }
+
+  enterVehicleCar(car) {
+    if (!car) return;
+    this.trafficManager?.claimVehicle(car);
+    this.vehicleManager?.enterCar(car, this.player, (m) => this.toast(m));
+    if (
+      car.userData?.type === 'hrgreen' &&
+      this.started &&
+      !this.cinematic &&
+      this.busDutySystem &&
+      !this.busDutySystem.active &&
+      !this.activeModal
+    ) {
+      const route = this.busDutySystem.pickBestRouteForBus(car.position.x, car.position.z);
+      this.openModal('busDutyOffer', { route });
+    }
+    this.emitSnapshot(true);
+  }
+
+  startPaidBusDuty() {
+    const bus = this.vehicleManager?.drivingCar;
+    if (bus && this.busDutySystem && !this.busDutySystem.active) {
+      const route = this.activeModal?.name === 'busDutyOffer' ? this.activeModal.payload?.route : null;
+      this.busDutySystem.startDuty(bus, route, this.player, (m) => this.toast(m));
+    }
+    this.closeModal();
+    this.emitSnapshot(true);
+  }
+
+  declinePaidBusDuty() {
+    this.closeModal();
+    this.emitSnapshot(true);
+  }
+
+  cancelPaidBusDuty() {
+    this.busDutySystem?.cancelDuty((m) => this.toast(m), 'Paid Bus Duty ended');
+    this.emitSnapshot(true);
   }
 
   enterSelectedPlane(plane) {
@@ -1328,7 +1383,7 @@ export class GameManager {
       !this.activeModal;
 
     if (
-      this.performanceSystem.recordFrame(rawDt, isSimRunning, this.settings.preset === 'auto', () => {
+      this.performanceSystem.recordFrame(rawDt, isSimRunning, true, () => {
         this.applyPixelRatio(this.effectiveProfile);
       }) &&
       this.settings.showFps
@@ -1375,7 +1430,7 @@ export class GameManager {
       activeChunks: this.worldStreaming.activeChunks,
       totalChunks: this.worldStreaming.chunks.size,
     });
-    this.vehicleManager?.updateVisibility(this.player.x, this.player.z, prof.midCullDist);
+    this.vehicleManager?.updateVisibility(this.player.x, this.player.z, prof.midCullDist, prof.detailCullDist);
     this.dayNightSystem?.update(
       displayMinutes,
       this.player.rain,
@@ -1529,6 +1584,17 @@ export class GameManager {
       toast: (m) => this.toast(m),
     });
 
+    const busDutyRes = this.busDutySystem?.update(dt, {
+      player: P,
+      drivingCar: driving,
+      toast: (m) => this.toast(m),
+      audioSystem: this.audio,
+    });
+    if (busDutyRes?.completed) {
+      this.openModal('busDutySummary', busDutyRes.summary);
+      this.emitSnapshot(true);
+    }
+
     // Headlights on visible cars only (reuse pre-allocated buffer & throttle when not driving)
     this._headlightFrame++;
     if (driving || this._headlightFrame % 4 === 0) {
@@ -1559,8 +1625,8 @@ export class GameManager {
     this.nearCar = driving
       ? null
       : this.vehicleManager.cars.find(
-          (c) => Math.hypot(c.position.x - P.x, c.position.z - P.z) < 4.5 && Math.abs((c.position.y || 0) - P.y) < 2.4
-        ) || this.trafficManager?.findNearTrafficCar(P.x, P.z, P.y) || null;
+        (c) => Math.hypot(c.position.x - P.x, c.position.z - P.z) < 4.5 && Math.abs((c.position.y || 0) - P.y) < 2.4
+      ) || this.trafficManager?.findNearTrafficCar(P.x, P.z, P.y) || null;
     this.nearPlane = !driving && !flying ? this.vehicleManager.aircraftController.findNearest(P.x, P.z) : null;
     this.nearBoat = !driving && !flying && !sailing ? this.vehicleManager.boatController.findNearest(P.x, P.z) : null;
     this.nearSpot = !inAnyVehicle ? this.interactionSystem.findNearSpot(P.x, P.z) : null;
@@ -1729,11 +1795,12 @@ export class GameManager {
         calls: [...P.calls],
         challans: [...(P.challans || [])],
       },
-      challanNotice: this.challanSystem?.activeNotice || null,
+      challanNotice: null,
       locationName: getDistrictName(P.x, P.z, this.activeRoom?.name || null),
       waypoint: wp ? { ...wp, distance: wpDist } : null,
       openMissions: this.missionManager ? this.missionManager.getOpenMissions(P) : [],
       completedMissions: this.missionManager ? this.missionManager.getCompletedMissions(P) : [],
+      busDuty: this.busDutySystem ? this.busDutySystem.getSnapshot() : { active: false },
       vehicleTelemetry: this.vehicleManager ? this.vehicleManager.getTelemetry() : null,
       railwayTelemetry: this.railwaySystem ? this.railwaySystem.getRailwayTelemetry(P.x, P.z) : null,
       interactionPrompt: getActivePrompt({

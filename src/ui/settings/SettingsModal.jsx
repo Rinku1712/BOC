@@ -161,7 +161,11 @@ export function SettingsModal() {
               <label>Shadow Quality</label>
               <div className="btc-option-chips">
                 {['off', 'low', 'medium', 'high'].map((sq) => {
-                  const active = (S.shadows === false ? 'off' : S.shadowQuality || 'medium') === sq;
+                  const effectiveSq =
+                    S.shadows === false
+                      ? 'off'
+                      : S.shadowQuality || (state.effectiveProfile?.shadows ? 'medium' : 'off');
+                  const active = effectiveSq === sq;
                   return (
                     <button
                       key={sq}
@@ -197,20 +201,27 @@ export function SettingsModal() {
             <div className="btc-setting-block">
               <label>Anti-Aliasing</label>
               <div className="btc-option-chips">
-                <button
-                  type="button"
-                  className={`btc-choice-chip ${S.antialias ? 'is-active' : ''}`}
-                  onClick={() => update({ antialias: true })}
-                >
-                  On
-                </button>
-                <button
-                  type="button"
-                  className={`btc-choice-chip ${!S.antialias ? 'is-active' : ''}`}
-                  onClick={() => update({ antialias: false })}
-                >
-                  Off
-                </button>
+                {(() => {
+                  const aaActive = S.antialias ?? state.effectiveProfile?.antialias ?? false;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        className={`btc-choice-chip ${aaActive ? 'is-active' : ''}`}
+                        onClick={() => update({ antialias: true })}
+                      >
+                        On
+                      </button>
+                      <button
+                        type="button"
+                        className={`btc-choice-chip ${!aaActive ? 'is-active' : ''}`}
+                        onClick={() => update({ antialias: false })}
+                      >
+                        Off
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

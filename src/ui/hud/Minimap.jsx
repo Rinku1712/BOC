@@ -65,6 +65,38 @@ export function Minimap({ state, mode = 'standard' }) {
       ctx.fillRect(half + px - 2, half + pz - 2, 4, 4);
     });
 
+    // Active Bus Duty route polyline & stops
+    if (state.busDuty?.active && Array.isArray(state.busDuty.stops)) {
+      const stops = state.busDuty.stops;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      for (let idx = state.busDuty.currentStopIdx; idx < stops.length; idx++) {
+        ctx.lineTo(toX(stops[idx].x), toZ(stops[idx].z));
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      const nextStop = state.busDuty.nextStop;
+      if (nextStop) {
+        const px = (nextStop.x - cx) * sc;
+        const pz = (nextStop.z - cz) * sc;
+        const dist = Math.hypot(px, pz);
+        const clamped = Math.min(dist, half - 7);
+        const ang = Math.atan2(pz, px);
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(half + Math.cos(ang) * clamped, half + Math.sin(ang) * clamped, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+
     // Active Mission Markers
     state.openMissions.forEach((m) => {
       if (m.tx == null) return;

@@ -17,7 +17,8 @@ import { createLoopTrackSpec, createRegionalTrackSpec, RailwayNetwork } from '@/
 import { RailwaySystem } from '@/game/traffic/RailwaySystem';
 import { buildRegionalCities, REGIONAL_ROAD_SEGMENTS } from '@/game/world/buildings/RegionalCitiesBuilder';
 import { createAllTollPlazas, createKarnalTollPlaza, getTollFeeForVehicle, KARNAL_TOLL_POS } from '@/game/world/landmarks/TollPlazaBuilder';
-import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
+import { createCarMesh, setVehicleLod } from '@/game/vehicles/cars/CarFactory';
+import { BusDutySystem, BUS_DUTY_CAPACITY, BUS_DUTY_ROUTES } from '@/game/missions/BusDutySystem';
 import { VehicleController } from '@/game/vehicles/VehicleController';
 import { VehicleManager } from '@/game/vehicles/VehicleManager';
 import { SHOWROOM_CATALOG } from '@/game/data/vehicles/showroomCatalog';
@@ -1183,5 +1184,105 @@ describe('Game Core Systems', () => {
     const b1 = tm.getTollActiveVehicles();
     const b2 = tm.getTollActiveVehicles();
     expect(b1).toBe(b2); // Same preallocated buffer reused with zero per-frame array allocations
+  });
+
+  it('protects Arjun rig from world streaming culling, culls distant station passengers, and toggles vehicle detail LOD', () => {
+    const scene = new THREE.Scene();
+    const arjun = createArjunRig();
+    expect(arjun.group.userData.isPlayer).toBe(true);
+    scene.add(arjun.group);
+
+    const ws = new WorldStreamingSystem();
+    ws.indexScene(scene);
+    ws.update(95, 95, 38, performance.now(), 118);
+
+    expect(arjun.group.visible).toBe(true);
+    expect(arjun.group.matrixAutoUpdate).toBe(true);
+    expect(arjun.head.visible).toBe(true);
+    expect(arjun.torso.visible).toBe(true);
+    expect(arjun.lA.visible).toBe(true);
+    expect(arjun.lL.visible).toBe(true);
+
+    // Station passenger culling beyond npcCullDist
+    const nm = new NPCManager(scene);
+    nm.setQualityProfile({ npcDensity: 0.25, npcCullDist: 48 });
+    const farPax = nm.spawnStationPassenger(-800, -800, -800, -798, 0);
+    const nearPax = nm.spawnStationPassenger(10, 10, 12, 10, 0);
+    nm.update(0.05, 0, 14);
+    expect(farPax.o.g.visible).toBe(false);
+    expect(farPax._culled).toBe(true);
+    expect(nearPax.o.g.visible).toBe(true);
+
+    // Vehicle detail LOD hides tiny trim when far and restores when near
+    const sedan = createCarMesh('sedan', 0, 0, 0, null, { sharedLights: true });
+    expect(sedan.userData._detailMeshes.length).toBeGreaterThan(0);
+    setVehicleLod(sedan, false);
+    expect(sedan.userData._detailMeshes.every((m) => m.visible === false)).toBe(true);
+    expect(sedan.visible).toBe(true);
+    setVehicleLod(sedan, true);
+    expect(sedan.userData._detailMeshes.every((m) => m.visible === true)).toBe(true);
+  });
+
+  it('develops Karnal-Sonipat flyover surroundings, supports optional Paid Bus Duty without duplicates, and suppresses challan popups', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const nm = new NPCManager(scene);
+    const vm = new VehicleManager(scene);
+    const audio = new AudioSystem();
+
+    // 1. Verify flyover corridor urban roads & clear underpasses without blocking x=295 flyover
+    const regional = buildRegionalCities({ scene, collisionSystem: cs, npcManager: nm });
+    expect(regional.highwayGroup.children.length).toBeGreaterThan(25);
+    expect(REGIONAL_ROAD_SEGMENTS.some((s) => s.z0 === -440 && s.x1 === 462)).toBe(true);
+    expect(REGIONAL_ROAD_SEGMENTS.some((s) => s.z0 === 590 && s.x1 === 462)).toBe(true);
+    expect(getDistrictName(368, -534)).toBe('Gharaunda Flyover Enclave');
+    expect(getDistrictName(372, 490)).toBe('Samalkha Flyover Enclave');
+
+    // Verify drivable Green Haryana Roadways buses are available in VehicleManager
+    const greenBus = vm.cars.find((c) => c.userData.type === 'hrgreen');
+    expect(greenBus).toBeDefined();
+
+    // 2. Paid Bus Duty lifecycle: start, prevent duplicate start, board passengers, complete at E-Depot, single payout
+    const player = createInitialPlayerState();
+    const startMoney = player.money;
+    const duty = new BusDutySystem(scene);
+    const route = BUS_DUTY_ROUTES[0];
+    expect(duty.startDuty(greenBus, route, player)).toBe(true);
+    expect(duty.startDuty(greenBus, route, player)).toBe(false); // Prevent duplicate activation
+
+    // Step through each stop cleanly until E-Depot completion
+    for (let sIdx = 0; sIdx < route.stops.length; sIdx++) {
+      const stop = route.stops[sIdx];
+      greenBus.position.set(stop.x, 0, stop.z);
+      greenBus.userData.v = 0;
+      let doneRes = null;
+      for (let step = 0; step < 30; step++) {
+        doneRes = duty.update(0.25, { player, drivingCar: greenBus, audioSystem: audio });
+        if (doneRes?.completed || (!stop.isDepot && duty.stopIndex > sIdx)) break;
+      }
+      if (stop.isDepot) {
+        expect(doneRes?.completed).toBe(true);
+        expect(doneRes.summary.passengersTransported).toBeGreaterThan(0);
+        expect(doneRes.summary.passengersTransported).toBeLessThanOrEqual(BUS_DUTY_CAPACITY);
+        expect(doneRes.summary.stopsCompleted).toBe(route.stops.length);
+        expect(player.money).toBe(startMoney + doneRes.summary.totalEarned);
+      }
+    }
+    expect(duty.active).toBe(false);
+    // Additional updates produce no duplicate payout
+    expect(duty.update(0.5, { player, drivingCar: greenBus })).toBeNull();
+
+    // 3. Silent challan tracking: zero popup activeNotice and zero toast interruptions
+    const challan = new ChallanSystem({ scene, npcManager: nm, audioSystem: audio });
+    let toastFired = 0;
+    const rec = challan._issueChallan(
+      player,
+      'overspeed',
+      { violation: 'Overspeeding', location: 'Barsat Road', fine: 1000 },
+      () => { toastFired++; }
+    );
+    expect(rec.fine).toBe(1000);
+    expect(challan.activeNotice).toBeNull();
+    expect(toastFired).toBe(0);
   });
 });

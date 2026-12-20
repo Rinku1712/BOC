@@ -15,6 +15,7 @@ export class NavigationSystem {
       })
     );
     this.beam.visible = false;
+    this.beam.userData.dynamic = true;
     this.scene.add(this.beam);
   }
 

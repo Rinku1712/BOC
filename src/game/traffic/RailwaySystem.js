@@ -104,6 +104,7 @@ const TRAIN_DEFS = [
 
 function createLocomotiveMesh(def) {
   const g = new THREE.Group();
+  g.userData.isTrain = true;
   const bodyM = makeMat(def.locoColor, { metalness: 0.35, roughness: 0.45 });
   const stripeM = makeMat(def.stripeColor);
   const darkM = makeMat(0x1b1e24, { roughness: 0.8 });
@@ -158,6 +159,7 @@ function createLocomotiveMesh(def) {
 
 function createCoachMesh(def, isLast) {
   const g = new THREE.Group();
+  g.userData.isTrain = true;
   const bodyM = makeMat(def.coachColor, { metalness: 0.25, roughness: 0.5 });
   const stripeM = makeMat(def.stripeColor);
   const darkM = makeMat(0x232730, { roughness: 0.85 });

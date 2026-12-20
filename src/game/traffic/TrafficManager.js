@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCarMesh } from '@/game/vehicles/cars/CarFactory';
+import { createCarMesh, setVehicleLod } from '@/game/vehicles/cars/CarFactory';
 import { CAR_PAINTS } from '@/game/data/vehicles/vehicleSpecs';
 import { evaluateFlyoverAt, PANIPAT_FLYOVERS } from '@/game/systems/CollisionSystem';
 import { createSeededRandom, normalizeAngle } from '@/utils/math';
@@ -51,7 +51,7 @@ export class TrafficManager {
     for (let k = 0; k < 8; k++) {
       const dir = k % 2 ? -1 : 1;
       const x = -120 + Math.floor(k / 2) * 70 + (dir > 0 ? 0 : 28);
-      const car = createCarMesh(AT[k], x, 44 + dir * 2.5, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[k % CAR_PAINTS.length]);
+      const car = createCarMesh(AT[k], x, 44 + dir * 2.5, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[k % CAR_PAINTS.length], { sharedLights: true });
       this.scene.add(car);
       this.ai.push({ c: car, dir, x, v: 8 });
     }
@@ -63,7 +63,7 @@ export class TrafficManager {
         for (let k = 0; k < 4; k++) {
           const t = T2[(li * 8 + (dir > 0 ? 0 : 4) + k) % T2.length];
           const z = zc + dir * 2.5;
-          const car = createCarMesh(t, -120 + k * 70 + (dir > 0 ? 0 : 25), z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length]);
+          const car = createCarMesh(t, -120 + k * 70 + (dir > 0 ? 0 : 25), z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length], { sharedLights: true });
           this.scene.add(car);
           this.ai2.push({ c: car, dir, x: car.position.x, v: 7, sp: 7 + this.rnd() * 4, z });
         }
@@ -73,7 +73,9 @@ export class TrafficManager {
     // Barsat Road (z = 0, x = 295..520) & Sewah Highway (z = 460) & Karnal + Sonipat inner streets
     [
       { z: 0, minX: 295, maxX: 520, count: 4, laneOffset: 3.6 },
-      { z: 460, minX: -48, maxX: 355, count: 4, laneOffset: 3.2 },
+      { z: 460, minX: -48, maxX: 455, count: 4, laneOffset: 3.2 },
+      { z: -440, minX: 185, maxX: 455, count: 2, laneOffset: 2.8 },
+      { z: 350, minX: 210, maxX: 455, count: 2, laneOffset: 2.8 },
       { z: -960, minX: -110, maxX: 280, count: 3, laneOffset: 2.8 },
       { z: -1040, minX: -110, maxX: 280, count: 3, laneOffset: 2.8 },
       { z: 940, minX: -70, maxX: 280, count: 3, laneOffset: 2.8 },
@@ -84,7 +86,7 @@ export class TrafficManager {
           const t = T2[(li * 5 + k + (dir > 0 ? 1 : 3)) % T2.length];
           const x = lane.minX + ((lane.maxX - lane.minX) / lane.count) * k;
           const z = lane.z + dir * lane.laneOffset;
-          const car = createCarMesh(t, x, z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length]);
+          const car = createCarMesh(t, x, z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length], { sharedLights: true });
           this.scene.add(car);
           this.ai2.push({ c: car, dir, x, v: 8, sp: 8 + this.rnd() * 4, z, minX: lane.minX, maxX: lane.maxX });
         }
@@ -116,7 +118,7 @@ export class TrafficManager {
               : dir > 0
                 ? 0
                 : Math.PI;
-          const car = createCarMesh(type, x, z, heading, CAR_PAINTS[(fi * 3 + si + di + 1) % CAR_PAINTS.length]);
+          const car = createCarMesh(type, x, z, heading, CAR_PAINTS[(fi * 3 + si + di + 1) % CAR_PAINTS.length], { sharedLights: true });
           car.rotation.order = 'YXZ';
           this.scene.add(car);
           this.flyoverCars.push({ c: car, fo, dir, s, spanStart, spanEnd, laneOff, sp: isMainExp ? 15 + si * 1.5 : 11 + fi * 1.5 });
@@ -141,7 +143,7 @@ export class TrafficManager {
       const [sx, sz] = icLoopPts[spec.k];
       const next = icLoopPts[(spec.k + 1) % icLoopPts.length];
       const h = Math.atan2(next[0] - sx, next[1] - sz);
-      const car = createCarMesh(spec.type, sx, sz, h, CAR_PAINTS[(idx + 4) % CAR_PAINTS.length]);
+      const car = createCarMesh(spec.type, sx, sz, h, CAR_PAINTS[(idx + 4) % CAR_PAINTS.length], { sharedLights: true });
       car.rotation.order = 'YXZ';
       this.scene.add(car);
       this.interchangeCars.push({ c: car, pts: icLoopPts, k: (spec.k + 1) % icLoopPts.length, h, y: 0, sp: spec.sp });
@@ -167,7 +169,8 @@ export class TrafficManager {
         spSpec.x,
         spSpec.z,
         spSpec.dir > 0 ? 0 : Math.PI,
-        CAR_PAINTS[(idx + 2) % CAR_PAINTS.length]
+        CAR_PAINTS[(idx + 2) % CAR_PAINTS.length],
+        { sharedLights: true }
       );
       this.scene.add(car);
       this.tollCars.push({
@@ -213,7 +216,7 @@ export class TrafficManager {
     const busColors = [0x2ea043, 0x15803d, 0x2ea043, 0x15803d];
     busColors.forEach((c, i) => {
       const bx = 207 + i * 7;
-      const bus = createCarMesh(busTypes[i], bx, -26, 0, c);
+      const bus = createCarMesh(busTypes[i], bx, -26, 0, c, { sharedLights: true });
       this.scene.add(bus);
 
       const far = i % 2 ? -150 : 50;
@@ -257,7 +260,7 @@ export class TrafficManager {
       const isGreenHr = i % 2 === 0;
       const bType = isGreenHr ? 'hrgreen' : i % 3 === 1 ? 'bus' : 'privatebus';
       const bCol = isGreenHr ? 0x15803d : i % 3 === 1 ? 0x0ea5e9 : 0xeae6dc;
-      const bus = createCarMesh(bType, bayX, bayZ, Math.PI, bCol);
+      const bus = createCarMesh(bType, bayX, bayZ, Math.PI, bCol, { sharedLights: true });
       this.scene.add(bus);
 
       const route =
@@ -361,7 +364,7 @@ export class TrafficManager {
         ],
       },
     ].forEach((rb, idx) => {
-      const bus = createCarMesh('hrgreen', rb.bx, rb.bz, rb.h, 0x15803d);
+      const bus = createCarMesh('hrgreen', rb.bx, rb.bz, rb.h, 0x15803d, { sharedLights: true });
       this.scene.add(bus);
       this.buses.push({
         c: bus,
@@ -458,7 +461,9 @@ export class TrafficManager {
 
   update(dt, { player, drivingCar, ewLight, barClosed, toast }) {
     this._frame++;
-    const cullSq = Math.max(150, this.vehicleCullDist) ** 2;
+    const cullEff = Math.max(105, this.vehicleCullDist);
+    const cullSq = cullEff * cullEff;
+    const detailSq = Math.max(24, cullEff * 0.34) ** 2;
 
     const triggerAiHorn = (vehMeta, mesh) => {
       if ((vehMeta._hornCd || 0) > 0 || !mesh.visible || !this.audioSystem?.playHorn) return;
@@ -478,7 +483,7 @@ export class TrafficManager {
       if (a._hornCd > 0) a._hornCd -= dt;
       const dSqCur = (a.c.position.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
       if ((i % 10) / 10 >= this.trafficDensity) {
-        if (!a.c.visible || dSqCur > 145 * 145) {
+        if (this._frame <= 1 || !a.c.visible || dSqCur > cullSq) {
           a.c.visible = false;
           continue;
         }
@@ -527,7 +532,9 @@ export class TrafficManager {
       if (a.x > 240) a.x = -230;
       if (a.x < -230) a.x = 240;
       a.c.position.x = a.x;
-      a.c.visible = (a.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2 <= cullSq;
+      const aiVisSq = (a.x - player.x) ** 2 + (a.c.position.z - player.z) ** 2;
+      a.c.visible = aiVisSq <= cullSq;
+      if (a.c.visible) setVehicleLod(a.c, aiVisSq <= detailSq);
     }
 
     // AI 2 on secondary roads (never blink cars out inside 145m player view)
@@ -539,7 +546,7 @@ export class TrafficManager {
       if (a._hornCd > 0) a._hornCd -= dt;
       const dSqCur = (a.x - player.x) ** 2 + (a.z - player.z) ** 2;
       if ((i % 10) / 10 >= dens) {
-        if (!a.c.visible || dSqCur > 145 * 145) {
+        if (this._frame <= 1 || !a.c.visible || dSqCur > cullSq) {
           a.c.visible = false;
           continue;
         }
@@ -588,7 +595,9 @@ export class TrafficManager {
       if (a.x > mxx) a.x = minX;
       if (a.x < minX) a.x = mxx;
       a.c.position.x = a.x;
-      a.c.visible = (a.x - player.x) ** 2 + (a.z - player.z) ** 2 <= cullSq;
+      const ai2VisSq = (a.x - player.x) ** 2 + (a.z - player.z) ** 2;
+      a.c.visible = ai2VisSq <= cullSq;
+      if (a.c.visible) setVehicleLod(a.c, ai2VisSq <= detailSq);
     }
 
     // Scheduled buses (smooth braking & steering, obstacle yield, Green Haryana Roadways intercity service)
@@ -670,6 +679,7 @@ export class TrafficManager {
       const busDistSq = (b.c.position.x - player.x) ** 2 + (b.c.position.z - player.z) ** 2;
       b.c.visible = busDistSq <= cullSq;
       if (b.c.visible) {
+        setVehicleLod(b.c, busDistSq <= detailSq);
         const ph = b.s === 'dwell' ? (b.t > b.dw - 7 ? 1 : 2) : 0;
         const door = b.c.userData?.doorPivot;
         if (door) {
@@ -684,6 +694,17 @@ export class TrafficManager {
     for (let fi = 0; fi < this.flyoverCars.length; fi++) {
       const f = this.flyoverCars[fi];
       const fo = f.fo;
+      const preDSq = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2;
+      if (preDSq > cullSq) {
+        f.c.visible = false;
+        if ((this._frame + fi) % 4 !== 0) continue;
+        f.s += f.dir * f.sp * (dt * 4);
+        if (f.s > f.spanEnd) f.s = f.spanStart;
+        if (f.s < f.spanStart) f.s = f.spanEnd;
+        if (fo.axis === 'x') f.c.position.set(f.s, 0, fo.crossCenter + f.laneOff);
+        else f.c.position.set(fo.crossCenter + f.laneOff, 0, f.s);
+        continue;
+      }
       let speed = f.sp;
       if (drivingCar && Math.abs((drivingCar.position.y || 0) - (f.c.position.y || 0)) < 2.4) {
         const dcAxis = fo.axis === 'x' ? drivingCar.position.x : drivingCar.position.z;
@@ -717,7 +738,9 @@ export class TrafficManager {
         f.c.position.set(fo.crossCenter + f.laneOff, y, f.s);
       }
       f.c.rotation.x = pitch;
-      f.c.visible = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2 <= cullSq;
+      const fVisSq = (f.c.position.x - player.x) ** 2 + (f.c.position.z - player.z) ** 2;
+      f.c.visible = fVisSq <= cullSq;
+      if (f.c.visible) setVehicleLod(f.c, fVisSq <= detailSq);
     }
 
     // Barsat Interchange Slip Ramp AI vehicles (seamless transition between city road and elevated expressway)
@@ -755,12 +778,24 @@ export class TrafficManager {
       ic.c.position.y = nextY;
       ic.c.rotation.y = ic.h;
       ic.c.rotation.x = pitch;
-      ic.c.visible = (ic.c.position.x - player.x) ** 2 + (ic.c.position.z - player.z) ** 2 <= cullSq;
+      const icVisSq = (ic.c.position.x - player.x) ** 2 + (ic.c.position.z - player.z) ** 2;
+      ic.c.visible = icVisSq <= cullSq;
+      if (ic.c.visible) setVehicleLod(ic.c, icVisSq <= detailSq);
     }
 
     // Inter-City NH-44 highway traffic interacting with all 3 Toll Plazas (-355, -685, +690)
     for (let ti = 0; ti < this.tollCars.length; ti++) {
       const tc = this.tollCars[ti];
+      const preTollSq = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2;
+      if (preTollSq > cullSq) {
+        tc.c.visible = false;
+        if ((this._frame + ti) % 4 !== 0) continue;
+        tc.z += tc.dir * tc.sp * (dt * 4);
+        if (tc.z < tc.minZ) tc.z = tc.maxZ;
+        if (tc.z > tc.maxZ) tc.z = tc.minZ;
+        tc.c.position.set(tc.x, 0, tc.z);
+        continue;
+      }
       let tgtSp = tc.sp;
       let approachingAny = false;
       for (let pi = 0; pi < tc.tolls.length; pi++) {
@@ -800,7 +835,9 @@ export class TrafficManager {
       if (tc.z < tc.minZ) tc.z = tc.maxZ;
       if (tc.z > tc.maxZ) tc.z = tc.minZ;
       tc.c.position.set(tc.x, 0, tc.z);
-      tc.c.visible = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2 <= cullSq;
+      const tVisSq = (tc.x - player.x) ** 2 + (tc.z - player.z) ** 2;
+      tc.c.visible = tVisSq <= cullSq;
+      if (tc.c.visible) setVehicleLod(tc.c, tVisSq <= detailSq);
     }
 
     // Hit checks & vehicle bumps when driving (oriented hull capsules, tangential slide, suspension impulse, zero snap)

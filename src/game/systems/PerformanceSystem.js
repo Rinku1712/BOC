@@ -20,6 +20,7 @@ export function detectDeviceCapabilities(gl = null) {
 
   let gpuRenderer = '';
   let isSoftwareOrLowGPU = false;
+  let isIntegratedGPU = false;
   let isDedicatedGPU = false;
 
   if (gl && typeof gl.getContext === 'function') {
@@ -32,7 +33,8 @@ export function detectDeviceCapabilities(gl = null) {
           /SwiftShader|llvmpipe|Microsoft Basic|Intel\(R\) HD Graphics|Intel\(R\) UHD|Mali-G5|Adreno \(TM\) 5|PowerVR/i.test(
             gpuRenderer
           );
-        isDedicatedGPU = /RTX|GTX|Radeon RX|Apple M[1-9]|Adreno \(TM\) 7/i.test(gpuRenderer);
+        isIntegratedGPU = /Intel\(R\) Iris|Radeon\(TM\) Graphics|Mesa|Apple GPU/i.test(gpuRenderer);
+        isDedicatedGPU = /RTX|GTX|Radeon RX|Apple M[1-9]|Intel\(R\) Arc|Adreno \(TM\) 7/i.test(gpuRenderer);
       }
     } catch {
       // Ignore restricted WebGL debug info
@@ -43,13 +45,13 @@ export function detectDeviceCapabilities(gl = null) {
   if (isDedicatedGPU && !mobile && cores >= 6 && memoryGB >= 8) {
     recommendedPreset = 'high';
   } else if (
-    mobile && (cores <= 6 || memoryGB <= 4 || viewportMin < 520) ||
+    (mobile && (cores <= 6 || memoryGB <= 4 || viewportMin < 520)) ||
     isSoftwareOrLowGPU ||
     cores <= 4 ||
     memoryGB <= 4
   ) {
     recommendedPreset = 'low';
-  } else if (!mobile && cores >= 8 && memoryGB >= 8 && !isSoftwareOrLowGPU) {
+  } else if (!mobile && cores >= 12 && memoryGB >= 16 && !isSoftwareOrLowGPU && !isIntegratedGPU) {
     recommendedPreset = 'high';
   }
 
@@ -157,16 +159,16 @@ export class PerformanceSystem {
       this.memoryMB = Math.round(performance.memory.usedJSHeapSize / (1024 * 1024));
     }
 
-    // Hysteresis adaptive downscale only in Auto mode when framerate consistently drops below 24 FPS
+    // Hysteresis thermal & laptop-protection downscale when framerate consistently drops below 22 FPS
     if (isSimRunning && isAutoMode) {
-      if (fps < 24) {
+      if (fps < 22) {
         this.lowFpsStreak++;
         if (this.lowFpsStreak >= 3 && this.dynamicScaleOffset > -0.25) {
           this.lowFpsStreak = 0;
           this.dynamicScaleOffset = Math.max(-0.25, this.dynamicScaleOffset - 0.12);
           onAdaptiveDrop?.(this.dynamicScaleOffset);
         }
-      } else if (fps >= 38) {
+      } else if (fps >= 42) {
         this.lowFpsStreak = 0;
       }
     }
