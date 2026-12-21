@@ -226,16 +226,21 @@ export function buildRegionalCities({
         addBoxTo(target, w * 0.56, 0.1, 0.9, grillMat, x, fy - 0.12, z + d / 2 + 0.45, false, 'detail');
       }
     }
+    if (style === 'small' && idx % 2 === 0) {
+      addBoxTo(target, w + 0.65, 0.28, d + 0.65, brickMat, x, h + 0.42, z, false, 'detail');
+    }
 
     if (style === 'kothi') {
       addBoxTo(target, w * 0.46, 0.26, 4.0, makeMat(0xe5dfd4), x - w * 0.2, 3.2, z + d / 2 + 2.0, false, 'detail');
       addBoxTo(target, w + 2.4, 1.2, 0.25, makeMat(0xe5dfd4), x, 0.6, z + d / 2 + 4.2, true, 'detail');
       addBoxTo(target, w * 0.3, 2.0, d * 0.3, makeMat(wallHex), x + w * 0.2, h + 1.0, z - d * 0.18, false, 'detail');
+      addBoxTo(target, 2.6, 1.35, 0.18, grillMat, x + w * 0.28, 0.68, z + d / 2 + 4.22, false, 'detail');
     } else if (style === 'village') {
       addBoxTo(target, w - 0.4, 0.22, 2.8, brickMat, x, 0.11, z + d / 2 + 1.4, false, 'detail');
       addBoxTo(target, w, 0.16, 3.0, makeMat(0x8a3b2c), x, 2.95, z + d / 2 + 1.5, false, 'detail');
     } else {
       addBoxTo(target, 1.25, 2.15, 0.12, woodMat, x + w * 0.18, 1.12, z + d / 2 + 0.06, false, 'detail');
+      addBoxTo(target, w + 0.8, 0.95, 0.22, makeMat(0xe2ddd2), x - w * 0.12, 0.48, z + d / 2 + 1.0, false, 'detail');
     }
   };
 
@@ -708,14 +713,20 @@ export function buildRegionalCities({
   addSignTo(highwayGroup, 'SECURITY', 220, -593.6, 0, '#1e3a8a', '#fff', 2.4, 3.2, 0.55);
   npcManager?.spawnRolePerson?.('police', 223, 0, -593, 0);
 
-  // 1) DISTRICT COURT Complex (x = 250, z = -686) — Heritage judicial portico & columns
+  // 1) DISTRICT COURT Complex (x = 250, z = -686) — Heritage judicial portico, pilasters & pediment
   addBoxTo(highwayGroup, 34, 11.2, 22, courtCream, 250, 5.6, -686, true);
   addBoxTo(highwayGroup, 35.6, 0.9, 23.6, courtSand, 250, 11.6, -686, false);
   addBoxTo(highwayGroup, 20, 2.6, 12, courtSand, 250, 13.3, -686, false);
   addBoxTo(highwayGroup, 16, 0.6, 7.5, courtSand, 250, 5.8, -672, false); // Front portico canopy
+  [-14, -10, 10, 14].forEach((px) => {
+    addBoxTo(highwayGroup, 0.65, 11.0, 0.5, courtSand, 250 + px, 5.5, -674.8, false, 'detail');
+  });
   [-6, -2, 2, 6].forEach((ox) => {
     addBoxTo(highwayGroup, 0.85, 5.6, 0.85, courtCream, 250 + ox, 2.8, -670, true, 'detail');
   });
+  // Monumental front court staircase steps & glass entrance double doors
+  addBoxTo(highwayGroup, 12, 0.28, 3.2, courtSand, 250, 0.14, -670.5, false, 'detail');
+  addBoxTo(highwayGroup, 4.2, 3.2, 0.16, woodMat, 250, 1.85, -674.9, false, 'detail');
   addBoxTo(highwayGroup, 30, 1.5, 0.15, windowMat, 250, 4.2, -674.9, false, 'detail');
   addBoxTo(highwayGroup, 30, 1.5, 0.15, windowMat, 250, 8.2, -674.9, false, 'detail');
   addSignTo(highwayGroup, 'DISTRICT COURT · जिला न्यायालय पानीपत', 250, -668.1, 0, '#7c2d12', '#ffffff', 6.4, 15, 1.5);

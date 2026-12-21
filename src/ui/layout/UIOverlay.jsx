@@ -14,6 +14,7 @@ import { HospitalModal } from '@/ui/interactions/HospitalModal';
 import { SaveSlotsModal } from '@/ui/interactions/SaveSlotsModal';
 import { DealershipModal } from '@/ui/interactions/DealershipModal';
 import { BusDutyModal } from '@/ui/interactions/BusDutyModal';
+import { ContractMissionModal } from '@/ui/interactions/ContractMissionModal';
 import { TouchControls } from '@/ui/interactions/TouchControls';
 import { OrientationLockOverlay } from '@/ui/components/OrientationLockOverlay';
 import { LoadingScene } from '@/game/scenes/LoadingScene';
@@ -49,6 +50,7 @@ export function UIOverlay() {
       <SaveSlotsModal />
       <DealershipModal />
       <BusDutyModal />
+      <ContractMissionModal />
       <StoryAboutModal />
       <TouchControls />
       <OrientationLockOverlay />

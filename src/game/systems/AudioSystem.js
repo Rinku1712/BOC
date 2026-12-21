@@ -60,6 +60,8 @@ export class AudioSystem {
     this._lastAiHornTime = 0;
     this._lastTrainHornTime = 0;
     this._lastStationChimeTime = 0;
+    this._lastRailClackTime = 0;
+    this._lastBrakeScreechTime = 0;
     this._birdCooldown = 1.8;
     this._thunderCooldown = 9;
 
@@ -524,6 +526,74 @@ export class AudioSystem {
 
     blast(t0, 0.72, 1.0);
     blast(t0 + 0.88, 0.42, 0.9);
+    return true;
+  }
+
+  playRailTrackClick(speed = 10, category = 'car') {
+    if (!this.ctx || !this._noiseBuf || this.ctx.state !== 'running' || this.muted || this.paused) return false;
+    const absSpd = Math.abs(speed);
+    if (absSpd < 1.2) return false;
+    const nowPerf = performance.now();
+    if (nowPerf - this._lastRailClackTime < 85) return false;
+    this._lastRailClackTime = nowPerf;
+
+    const t0 = this.ctx.currentTime;
+    const inten = Math.min(1, 0.25 + absSpd / 24);
+    // 1. Hollow wooden/concrete sleeper thump
+    const thump = this.ctx.createOscillator();
+    const thumpG = this.ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(category === 'bike' ? 148 : 112, t0);
+    thump.frequency.exponentialRampToValueAtTime(48, t0 + 0.065);
+    thumpG.gain.setValueAtTime(0.001, t0);
+    thumpG.gain.linearRampToValueAtTime(0.18 * inten, t0 + 0.008);
+    thumpG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.075);
+    thump.connect(thumpG);
+    thumpG.connect(this.vehicleGain);
+    thump.start(t0);
+    thump.stop(t0 + 0.085);
+
+    // 2. Ballast gravel & rail seam crunch
+    const grit = this.ctx.createBufferSource();
+    grit.buffer = this._noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.value = category === 'bike' ? 1450 : 980;
+    filt.Q.value = 1.4;
+    const gG = this.ctx.createGain();
+    gG.gain.setValueAtTime(0.001, t0);
+    gG.gain.linearRampToValueAtTime(0.14 * inten, t0 + 0.01);
+    gG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.085);
+    grit.connect(filt);
+    filt.connect(gG);
+    gG.connect(this.vehicleGain);
+    grit.start(t0);
+    grit.stop(t0 + 0.095);
+    return true;
+  }
+
+  playBrakeScreech(intensity = 0.6) {
+    if (!this.ctx || !this._noiseBuf || this.ctx.state !== 'running' || this.muted || this.paused) return false;
+    const nowPerf = performance.now();
+    if (nowPerf - this._lastBrakeScreechTime < 550) return false;
+    this._lastBrakeScreechTime = nowPerf;
+    const t0 = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(2150, t0);
+    filt.frequency.linearRampToValueAtTime(1650, t0 + 0.22);
+    filt.Q.value = 5.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t0);
+    g.gain.linearRampToValueAtTime(0.085 * Math.max(0.2, Math.min(1, intensity)), t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.vehicleGain);
+    src.start(t0);
+    src.stop(t0 + 0.26);
     return true;
   }
 

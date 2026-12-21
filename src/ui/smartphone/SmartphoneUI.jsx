@@ -20,6 +20,7 @@ import {
 import { useGame } from '@/hooks/useGame';
 import { PHONE_CONTACTS } from '@/game/data/characters/npcsData';
 import { PHONE_STORY_EVENTS } from '@/game/data/missions/missionsData';
+import { CONTRACT_MISSIONS } from '@/game/missions/ContractMissionSystem';
 import { MAP_POIS } from '@/constants/worldLocations';
 
 const APPS = [
@@ -351,8 +352,45 @@ export function SmartphoneUI() {
     }
 
     if (activeApp === 'missions') {
+      const contractActive = state.contractMission?.active ? state.contractMission : null;
       return (
         <div className="btc-phone-list">
+          <div className="btc-phone-section-title">OPTIONAL DISPATCHES</div>
+          {Object.values(CONTRACT_MISSIONS).map((c) => {
+            const isCurrent = contractActive?.id === c.id;
+            return (
+              <div key={c.id} className="btc-phone-card">
+                <strong>{c.title}</strong>
+                <p>{c.story}</p>
+                <div className="btc-phone-row">
+                  <span className="btc-phone-sub">
+                    Pay ₹{c.basePay}{c.bonusPay ? ` (+₹${c.bonusPay} fast)` : ''}
+                  </span>
+                  {isCurrent ? (
+                    <button
+                      type="button"
+                      className="btc-phone-action"
+                      onClick={() => gameManager.cancelContractMission()}
+                    >
+                      Cancel
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btc-phone-action"
+                      disabled={!!contractActive}
+                      onClick={() => {
+                        gameManager.startContractMission(c.id);
+                        gameManager.togglePhone(false);
+                      }}
+                    >
+                      Accept
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
           <div className="btc-phone-section-title">ACTIVE ({state.openMissions.length})</div>
           {state.openMissions.map((m) => (
             <div key={m.id} className="btc-phone-card">

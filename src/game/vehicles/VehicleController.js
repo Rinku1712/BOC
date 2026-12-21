@@ -78,7 +78,11 @@ export class VehicleController {
     u.v += th * T.ac * dt * (th * u.v < 0 ? 2.1 : 1);
     if (keys.Space) {
       // Progressive braking curve (strong bite at speed, smooth stop near zero without sudden snap)
-      const brakeDecel = Math.min(Math.abs(u.v), (24 + Math.abs(u.v) * 0.45) * dt);
+      const absV = Math.abs(u.v);
+      if (absV > 14) {
+        audioSystem?.playBrakeScreech?.(Math.min(1, (absV - 12) / 18));
+      }
+      const brakeDecel = Math.min(absV, (24 + absV * 0.45) * dt);
       u.v -= Math.sign(u.v) * brakeDecel;
     }
     u.v -= u.v * 0.32 * dt;
@@ -91,11 +95,16 @@ export class VehicleController {
     // Longitudinal acceleration for realistic nose-dive / squat suspension
     const longAccel = (u.v - prevV) / Math.max(0.008, dt);
 
-    // Speed-sensitive steering: nimble at city speed, stable & controlled at highway speeds
+    // Speed-sensitive steering: nimble at city speed, stable on highway, tactical rail tramlining at high track speed
     const speedRatio = Math.min(1, Math.abs(u.v) / Math.max(12, T.sp * 0.65));
     const steerGain = 1.65 - speedRatio * 0.45;
     const lowSpeedAuthority = Math.min(1, Math.abs(u.v) / 4.2);
-    u.h += st * lowSpeedAuthority * Math.sign(u.v || 1) * steerGain * dt;
+    const railGripScale = u.onRailwayTrack && Math.abs(u.v) > 15 ? Math.max(0.68, 1 - (Math.abs(u.v) - 15) * 0.015) : 1;
+    const railTramline =
+      u.onRailwayTrack && Math.abs(u.v) > 15
+        ? Math.sin((u._railOdom || 0) * 3.1) * Math.min(1, (Math.abs(u.v) - 15) / 14) * (T.category === 'bike' ? 0.55 : 0.34) * dt
+        : 0;
+    u.h += st * lowSpeedAuthority * Math.sign(u.v || 1) * steerGain * railGripScale * dt + railTramline;
     car.rotation.y = u.h;
 
     // Sub-stepped chassis movement & collision (prevents high-speed tunneling through walls & barriers)
@@ -109,8 +118,31 @@ export class VehicleController {
       car.position.x += stepFx;
       car.position.z += stepFz;
       if (collisionSystem && collisionSystem.resolveVehicle(car)) {
-        u.v *= 0.62;
-        u.suspPitchV += Math.sign(u.v || 1) * 0.25;
+        const hit = collisionSystem.lastVehicleHit;
+        const absV = Math.abs(u.v);
+        if (hit) {
+          const fxH = Math.sin(u.h);
+          const fzH = Math.cos(u.h);
+          const align = Math.abs(fxH * hit.nx + fzH * hit.nz);
+          if (align > 0.58) {
+            // Head-on or steep concrete divider hit: stop forward intrusion + slight damped bounce & damage
+            u.v = -Math.sign(u.v || 1) * Math.min(3.8, absV * 0.28);
+            u.suspPitchV += Math.sign(u.v || 1) * 0.35;
+            if (hit.isBarrier && absV > 8 && (u.bumpCooldown || 0) <= 0) {
+              u.bumpCooldown = 0.6;
+              u.cond = Math.max(15, (u.cond || 100) - Math.min(10, Math.round(absV * 0.35)));
+            }
+          } else {
+            // Shallow glancing scrape: deflect smoothly along barrier instead of sticking or crossing
+            const sideSign = Math.sign(fxH * hit.nz - fzH * hit.nx);
+            u.h += sideSign * Math.min(0.28, absV * 0.014) * dt * 12;
+            u.v *= 0.82;
+            u.suspRollV += sideSign * 0.22;
+          }
+        } else {
+          u.v *= 0.62;
+          u.suspPitchV += Math.sign(u.v || 1) * 0.25;
+        }
       }
     }
 
@@ -124,13 +156,22 @@ export class VehicleController {
         : null;
     u.onRailwayTrack = !!railHit;
     if (railHit) {
-      u._railOdom = (u._railOdom || 0) + Math.abs(u.v) * dt;
+      const stepAbs = Math.abs(u.v) * dt;
+      u._railOdom = (u._railOdom || 0) + stepAbs;
+      u._railClackDist = (u._railClackDist || 0) + stepAbs;
       const spdFactor = Math.min(1, Math.abs(u.v) / 14);
       const sleeperWave = Math.sin(u._railOdom * 5.2);
-      railPitch = sleeperWave * 0.014 * spdFactor;
-      railRoll = Math.cos(u._railOdom * 2.9) * (T.category === 'bike' ? 0.024 : 0.012) * spdFactor;
-      // Subtle gravel ballast resistance without restricting steering or braking
-      u.v -= u.v * 0.22 * dt;
+      railPitch = sleeperWave * 0.018 * spdFactor;
+      railRoll = Math.cos(u._railOdom * 2.9) * (T.category === 'bike' ? 0.032 : 0.015) * spdFactor;
+      if (u._railClackDist >= 4.4 && Math.abs(u.v) > 1.5) {
+        u._railClackDist = 0;
+        u.suspPitchV += sleeperWave * 0.14 * spdFactor;
+        audioSystem?.playRailTrackClick?.(u.v, T.category);
+      }
+      // Subtle gravel ballast resistance + higher instability vibration above 15 m/s without locking steering
+      u.v -= u.v * 0.25 * dt;
+    } else {
+      u._railClackDist = 0;
     }
 
     if (collisionSystem) {

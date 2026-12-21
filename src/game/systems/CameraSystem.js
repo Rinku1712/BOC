@@ -34,7 +34,7 @@ export class CameraSystem {
     this.pitch = Math.max(-0.2, Math.min(1.1, this.pitch + dy * 0.004 * this.sensitivity * this.invertY));
   }
 
-  update(camera, dt, { started, cinematic, player, fly, boat, activeRoom }) {
+  update(camera, dt, { started, cinematic, player, fly, boat, activeRoom, drivingSpeed = 0 }) {
     if (cinematic || !started) {
       const a = performance.now() / 5000;
       camera.position.set(Math.cos(a) * 95, 40 + Math.sin(a * 0.7) * 8, Math.sin(a) * 95);
@@ -53,7 +53,17 @@ export class CameraSystem {
     const cy = player.y + 1.6 + Math.sin(this.pitch) * dist;
 
     this._desiredPos.set(cx, cy, cz);
-    camera.position.lerp(this._desiredPos, Math.min(1, dt * 10));
+    // Exponential damping stays smooth regardless of frame-rate fluctuations
+    const followSmooth = 1 - Math.exp(-Math.min(0.1, dt) * 11.5);
+    camera.position.lerp(this._desiredPos, followSmooth);
     camera.lookAt(player.x, player.y + 1.5, player.z);
+
+    if (typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+      const targetFov = 58 + Math.min(7, Math.abs(drivingSpeed || 0) * 0.22);
+      if (Math.abs(camera.fov - targetFov) > 0.12) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4.5);
+        camera.updateProjectionMatrix();
+      }
+    }
   }
 }

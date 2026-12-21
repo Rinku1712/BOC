@@ -259,6 +259,36 @@ export function GameHUD() {
                 </div>
               )}
 
+              {state.contractMission?.active && (
+                <div className="btc-bus-duty-box" style={{ borderColor: 'rgba(245, 158, 11, 0.35)' }}>
+                  <div className="btc-bus-duty-head">
+                    <span className="btc-mission-kicker" style={{ color: '#fbbf24' }}>
+                      {state.contractMission.kicker}
+                    </span>
+                    <button
+                      type="button"
+                      className="btc-bus-end-btn"
+                      onClick={() => gameManager.cancelContractMission()}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="btc-mission-head">
+                    <span className="btc-mission-title">{state.contractMission.targetName}</span>
+                    <span className="btc-mission-metric" style={{ color: '#fbbf24' }}>
+                      {state.contractMission.distance ?? 0}m
+                    </span>
+                  </div>
+                  <div className="btc-mission-desc">{state.contractMission.objective}</div>
+                  {state.contractMission.timeLeftSec != null && (
+                    <div className="btc-bus-duty-hint">
+                      Bonus Timer: {state.contractMission.timeLeftSec}s · Reward ₹
+                      {state.contractMission.basePay + (state.contractMission.timeLeftSec > 0 ? state.contractMission.bonusPay : 0)}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="btc-mission-kicker">MISSION</div>
               {state.openMissions.length > 0 ? (
                 <div className="btc-mission-list">

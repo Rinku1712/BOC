@@ -7,10 +7,11 @@ import {
 } from '@/game/data/characters/npcsData';
 import { MANDI_CENTER } from '@/constants/gameConstants';
 import { createSeededRandom, normalizeAngle } from '@/utils/math';
+import { createCanvasTexture } from '@/utils/proceduralTextures';
 
 const NPC_MAT_CACHE = new Map();
 const makeMat = (c, opts = {}) => {
-  if (!opts.emissive) {
+  if (!opts.emissive && !opts.map) {
     const key = `${c}|${opts.roughness ?? 0.78}`;
     if (NPC_MAT_CACHE.has(key)) return NPC_MAT_CACHE.get(key);
     const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...opts });
@@ -18,6 +19,94 @@ const makeMat = (c, opts = {}) => {
     return m;
   }
   return new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, ...opts });
+};
+
+const getFaceMaterial = (skinHex, variant = 0, stubble = false) => {
+  const key = `face|${skinHex}|${variant % 3}|${stubble ? 1 : 0}`;
+  if (NPC_MAT_CACHE.has(key)) return NPC_MAT_CACHE.get(key);
+  const col = new THREE.Color(skinHex);
+  const baseCss = `#${col.getHexString()}`;
+  const shadeCss = `#${col.clone().multiplyScalar(0.76).getHexString()}`;
+  const lipCss = `#${col.clone().lerp(new THREE.Color(0x9a4c44), 0.55).getHexString()}`;
+  const tex = createCanvasTexture(
+    128,
+    128,
+    (g, w, h) => {
+      g.fillStyle = baseCss;
+      g.fillRect(0, 0, w, h);
+      const cx = w * 0.25; // +Z forward face meridian on SphereGeometry UV
+      const cy = h * 0.52;
+
+      // Subtle cheekbone warmth & under-jaw shading
+      const cheekGrad = g.createRadialGradient(cx, cy - 2, 3, cx, cy, 22);
+      cheekGrad.addColorStop(0, baseCss);
+      cheekGrad.addColorStop(1, shadeCss);
+      g.globalAlpha = 0.26;
+      g.fillStyle = cheekGrad;
+      g.fillRect(cx - 22, cy - 18, 44, 38);
+      g.globalAlpha = 1;
+
+      if (stubble) {
+        g.fillStyle = 'rgba(28, 22, 18, 0.22)';
+        g.beginPath();
+        g.ellipse(cx, cy + 12, 13, 9, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Almond eyes: sclera + brown/dark iris + highlight catchlight + arched eyebrows
+      [-5.2, 5.2].forEach((ox) => {
+        const ex = cx + ox;
+        const ey = cy - 4;
+        g.fillStyle = '#f3ece4';
+        g.beginPath();
+        g.ellipse(ex, ey, 3.0, 1.8, 0, 0, Math.PI * 2);
+        g.fill();
+
+        g.fillStyle = '#24160e';
+        g.beginPath();
+        g.arc(ex, ey, 1.45, 0, Math.PI * 2);
+        g.fill();
+
+        g.fillStyle = '#ffffff';
+        g.fillRect(ex - 0.5, ey - 0.8, 0.8, 0.8);
+
+        g.strokeStyle = '#1b1410';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(ex - 3.2, ey - 3.4);
+        g.quadraticCurveTo(ex, ey - 4.7, ex + 3.2, ey - 3.4);
+        g.stroke();
+      });
+
+      // Nose bridge shadow
+      g.strokeStyle = shadeCss;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(cx, cy - 4);
+      g.lineTo(cx, cy + 3);
+      g.stroke();
+
+      // Natural expressive mouth / lips (smile, relaxed neutral, thoughtful)
+      g.strokeStyle = lipCss;
+      g.lineWidth = 1.9;
+      g.beginPath();
+      if (variant % 3 === 0) {
+        g.moveTo(cx - 4.0, cy + 8.0);
+        g.quadraticCurveTo(cx, cy + 10.6, cx + 4.0, cy + 8.0);
+      } else if (variant % 3 === 1) {
+        g.moveTo(cx - 3.8, cy + 8.6);
+        g.quadraticCurveTo(cx, cy + 9.2, cx + 3.8, cy + 8.6);
+      } else {
+        g.moveTo(cx - 3.6, cy + 8.8);
+        g.quadraticCurveTo(cx, cy + 8.2, cx + 3.6, cy + 8.8);
+      }
+      g.stroke();
+    },
+    key
+  );
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62 });
+  NPC_MAT_CACHE.set(key, mat);
+  return mat;
 };
 
 const NPC_GEO_CACHE = new Map();
@@ -39,14 +128,14 @@ const makeMesh = (g, m, x = 0, y = 0, z = 0, sh = false) => {
 };
 
 const ROLE_STYLES = {
-  casual: (c) => ({ shirt: c, pants: 0x263248, shoe: 0x222222, hair: 0x111111 }),
-  salwar: (c) => ({ shirt: c, pants: 0xf0ece0, shoe: 0x4a3220, hair: 0x111111, tunic: true, dupatta: 0xe5a93c }),
-  saree: (c) => ({ shirt: c, pants: c, shoe: 0x4a3220, hair: 0x111111, saree: true, dupatta: 0xf4d06f }),
-  student: () => ({ shirt: 0xf2f4f8, pants: 0x1e2c4a, shoe: 0x111111, hair: 0x111111, backpack: 0x2563eb }),
-  office: () => ({ shirt: 0xd8e0ea, pants: 0x1f242d, shoe: 0x1a1512, hair: 0x181818, tie: 0x8b1e24 }),
-  police: () => ({ shirt: 0xc29b61, pants: 0x9e7b47, shoe: 0x1a1512, hair: 0x111111, cap: 0x8b6a3c }),
+  casual: (c) => ({ shirt: c, pants: 0x263248, shoe: 0x222222, hair: 0x111111, collar: true }),
+  salwar: (c) => ({ shirt: c, pants: 0xf0ece0, shoe: 0x6b4423, hair: 0x111111, tunic: true, dupatta: 0xe5a93c, bindi: true }),
+  saree: (c) => ({ shirt: c, pants: c, shoe: 0x6b4423, hair: 0x111111, saree: true, dupatta: 0xf4d06f, bindi: true }),
+  student: () => ({ shirt: 0xf2f4f8, pants: 0x1e2c4a, shoe: 0x111111, hair: 0x111111, backpack: 0x2563eb, collar: true }),
+  office: () => ({ shirt: 0xd8e0ea, pants: 0x1f242d, shoe: 0x1a1512, hair: 0x181818, tie: 0x8b1e24, collar: true }),
+  police: () => ({ shirt: 0xc29b61, pants: 0x9e7b47, shoe: 0x1a1512, hair: 0x111111, cap: 0x8b6a3c, collar: true }),
   railway: () => ({ shirt: 0xeaf0f6, pants: 0x1d2b44, shoe: 0x181818, hair: 0x181818, vest: 0xea7a1a, cap: 0x1d2b44 }),
-  shopkeeper: () => ({ shirt: 0xf4efe4, pants: 0x8a7d6a, shoe: 0x4a3220, hair: 0x444444, tunic: true }),
+  shopkeeper: () => ({ shirt: 0xf4efe4, pants: 0x8a7d6a, shoe: 0x6b4423, hair: 0x444444, tunic: true }),
   delivery: () => ({ shirt: 0xe85a20, pants: 0x202630, shoe: 0x181818, hair: 0x111111, backpack: 0xe85a20, cap: 0xe85a20 }),
   haryanvi: (c) => ({ shirt: 0xf7f5ee, pants: 0xf2efe6, shoe: 0x6b3e1b, hair: 0x222222, tunic: true, pagri: c || 0xe5a93c, moustache: true }),
   kid: (c) => ({ shirt: c, pants: 0x1e3a5f, shoe: 0x181818, hair: 0x111111, heightScale: 0.72, backpack: 0xef4444 }),
@@ -80,13 +169,17 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     return m;
   };
 
-  // Torso + Hip + Neck (reusing 1 shared BoxGeometry VBO across all NPCs)
+  // Natural shoulder & chest/waist shaping + collar trim (reusing 1 shared BoxGeometry VBO across all NPCs)
   const torso = new THREE.Group();
   torso.position.set(0, 1.24, 0);
   torso.add(
-    scaledBox(0.42 * bodyScale, 0.42, 0.23 * bodyScale, shirtM, 0, 0.1, 0),
+    scaledBox(0.44 * bodyScale, 0.28, 0.24 * bodyScale, shirtM, 0, 0.16, 0),
+    scaledBox(0.36 * bodyScale, 0.18, 0.21 * bodyScale, shirtM, 0, -0.04, 0),
     scaledBox(0.38 * bodyScale, 0.2, 0.21 * bodyScale, st.tunic || st.saree ? shirtM : pantsM, 0, -0.22, 0)
   );
+  if (st.collar) {
+    torso.add(scaledBox(0.2 * bodyScale, 0.06, 0.22 * bodyScale, makeMat(0xf8fafc), 0, 0.31, 0.01, false));
+  }
 
   if (st.tunic) {
     torso.add(scaledBox(0.41 * bodyScale, 0.26, 0.24 * bodyScale, shirtM, 0, -0.14, 0));
@@ -111,35 +204,55 @@ export function createPersonRig(scene, shirtColor, pantsColor, skinColor, phaseO
     torso.add(scaledBox(0.32, 0.38, 0.18, makeMat(st.backpack), 0, 0.08, -0.19));
   }
 
-  // Head + Facial detail (eyes, nose bridge, eyebrows, optional moustache/pagri) + Hair/Cap
+  // Head + Textured Realistic Facial Features (eyes, eyebrows, nose bridge, expressive lips) + Hair Styles
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.76, 0);
-  const cranium = makeMesh(getCachedGeo('cranium', () => new THREE.SphereGeometry(0.175, 10, 8)), skinM, 0, 0, 0, true);
+  const exprVar = Math.floor(phaseOffset * 10) % 3;
+  const hasStubble = !elder && !st.saree && role !== 'salwar' && role !== 'kid' && exprVar === 1;
+  const faceMat = getFaceMaterial(skinColor, exprVar, hasStubble);
+  const cranium = makeMesh(getCachedGeo('cranium', () => new THREE.SphereGeometry(0.175, 14, 12)), faceMat, 0, 0, 0, true);
   cranium.scale.set(0.92, 1.08, 0.96);
+  const hairVariant = Math.floor(phaseOffset * 7) % 3;
   const hairMesh = makeMesh(
-    getCachedGeo('hair', () => new THREE.SphereGeometry(0.186, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+    getCachedGeo(
+      `hair_${hairVariant}`,
+      () => new THREE.SphereGeometry(0.186, 12, 9, 0, Math.PI * 2, 0, hairVariant === 1 ? Math.PI * 0.58 : Math.PI * 0.52)
+    ),
     makeMat(hairCol),
-    0,
-    0.03,
-    -0.01
+    hairVariant === 2 ? 0.012 : 0,
+    0.032,
+    -0.012
   );
   headGroup.add(cranium, hairMesh);
   const detailMeshes = [];
-  const eyeGeo = getCachedGeo('eye', () => new THREE.SphereGeometry(0.024, 5, 4));
-  const earGeo = getCachedGeo('ear', () => new THREE.SphereGeometry(0.032, 5, 4));
-  const noseGeo = getCachedGeo('nose', () => new THREE.BoxGeometry(0.026, 0.055, 0.032));
-  const browGeo = getCachedGeo('brow', () => new THREE.BoxGeometry(0.044, 0.012, 0.014));
-  const eyeMat = makeMat(0x111111);
+  const scleraGeo = getCachedGeo('sclera', () => new THREE.SphereGeometry(0.025, 6, 5));
+  const pupilGeo = getCachedGeo('pupil', () => new THREE.SphereGeometry(0.015, 5, 4));
+  const earGeo = getCachedGeo('ear', () => new THREE.SphereGeometry(0.032, 6, 5));
+  const noseGeo = getCachedGeo('nose', () => new THREE.ConeGeometry(0.022, 0.052, 6));
+  const browGeo = getCachedGeo('brow', () => new THREE.BoxGeometry(0.048, 0.012, 0.014));
+  const lipGeo = getCachedGeo('lip', () => new THREE.BoxGeometry(0.052, 0.014, 0.014));
+  const scleraMat = makeMat(0xf4eee6);
+  const eyeMat = makeMat(0x1f140d);
+  const lipMat = makeMat(0x9a5149);
   [-1, 1].forEach((s) => {
-    const eye = makeMesh(eyeGeo, eyeMat, s * 0.06, 0.02, 0.155, false);
-    const brow = makeMesh(browGeo, makeMat(hairCol), s * 0.06, 0.052, 0.16, false);
-    const ear = makeMesh(earGeo, skinM, s * 0.165, -0.01, 0, false);
-    detailMeshes.push(eye, brow, ear);
-    headGroup.add(eye, brow, ear);
+    const scl = makeMesh(scleraGeo, scleraMat, s * 0.058, 0.022, 0.148, false);
+    const iris = makeMesh(pupilGeo, eyeMat, s * 0.058, 0.022, 0.163, false);
+    const brow = makeMesh(browGeo, makeMat(hairCol), s * 0.058, 0.058, 0.156, false);
+    brow.rotation.z = s * -0.06;
+    const ear = makeMesh(earGeo, skinM, s * 0.164, -0.01, 0, false);
+    detailMeshes.push(scl, iris, brow, ear);
+    headGroup.add(scl, iris, brow, ear);
   });
-  const nose = makeMesh(noseGeo, skinM, 0, -0.01, 0.17, false);
-  detailMeshes.push(nose);
-  headGroup.add(nose);
+  const nose = makeMesh(noseGeo, skinM, 0, -0.008, 0.172, false);
+  nose.rotation.x = Math.PI / 2;
+  const lip = makeMesh(lipGeo, lipMat, 0, -0.068, 0.158, false);
+  detailMeshes.push(nose, lip);
+  headGroup.add(nose, lip);
+  if (st.bindi) {
+    const bindi = makeMesh(getCachedGeo('bindi', () => new THREE.SphereGeometry(0.013, 4, 4)), makeMat(0xdc2626), 0, 0.055, 0.168, false);
+    detailMeshes.push(bindi);
+    headGroup.add(bindi);
+  }
   if (st.moustache || elder) {
     const stache = makeMesh(getCachedGeo('stache', () => new THREE.BoxGeometry(0.085, 0.018, 0.022)), makeMat(hairCol), 0, -0.048, 0.168, false);
     detailMeshes.push(stache);
@@ -274,6 +387,8 @@ function animateWalkPose(o, t, speedScale = 1) {
   o.b.rotation.x = s * 0.78;
   o.aEl.rotation.x = -0.25;
   o.bEl.rotation.x = -0.25;
+  o.torso.rotation.y = Math.cos(t * 6 * speedScale + o.ph) * 0.05;
+  o.head.rotation.y = Math.sin(t * 0.9 + o.ph) * 0.1;
 }
 
 export class NPCManager {
@@ -398,6 +513,13 @@ export class NPCManager {
     this.addDistrictWalker(348, 452, 442, 452);
     this.addDistrictWalker(338, 360, 338, 520);
     this.addDistrictWalker(350, 582, 440, 582);
+
+    // Everyday Indian street life: shop visitors browsing counters & seated public visitors
+    this.spawnRolePerson('salwar', 21.5, 0, -28.4, Math.PI);
+    this.spawnRolePerson('student', 23.0, 0, -28.6, Math.PI - 0.3);
+    this.spawnRolePerson('casual', 215.5, 0, -567.2, Math.PI);
+    this.spawnStaticPerson(0x2563eb, 0x1e293b, SKIN_TONES[0], -12, 0, 12, 0.2, true);
+    this.spawnStaticPerson(0xd97706, 0x334155, SKIN_TONES[1], 12, 0, -12, -0.4, true);
   }
 
   addDistrictWalker(x0, z0, x1, z1) {
@@ -604,8 +726,19 @@ export class NPCManager {
       }
       if (p.down) continue;
 
-      p.pos += p.dir * (p.speed || 1.4) * dt;
-      if (Math.abs(p.pos) > 120) p.dir *= -1;
+      const rawPreX = p.ax ? p.pos : p.line;
+      const rawPreZ = p.ax ? p.line : p.pos;
+      // Pedestrians pause cautiously before stepping into moving car lanes when crossing roads
+      const nearCarYield =
+        drivingCar &&
+        Math.abs(drivingCar.userData?.v || 0) > 2.2 &&
+        Math.hypot(drivingCar.position.x - rawPreX, drivingCar.position.z - rawPreZ) < 11.5;
+      const curbOffset = Math.abs((p.ax ? rawPreX : rawPreZ) % 44);
+      const waitingAtCurb = nearCarYield && curbOffset > 4.5 && curbOffset < 7.5;
+      if (!waitingAtCurb) {
+        p.pos += p.dir * (p.speed || 1.4) * dt;
+        if (Math.abs(p.pos) > 120) p.dir *= -1;
+      }
       const rawPx = p.ax ? p.pos : p.line;
       const rawPz = p.ax ? p.line : p.pos;
       const dSq = (rawPx - playerX) ** 2 + (rawPz - playerZ) ** 2;
@@ -616,7 +749,11 @@ export class NPCManager {
       const [px, pz] = avoidVehiclesAndWalls(p, rawPx, rawPz, p.ax ? p.dir : 0, p.ax ? 0 : p.dir);
       g.position.set(px, 0, pz);
       g.rotation.y = p.ax ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
-      if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
+      if (waitingAtCurb) {
+        p.o.c.rotation.x = p.o.d.rotation.x = p.o.cKn.rotation.x = p.o.dKn.rotation.x = 0;
+        p.o.a.rotation.x = p.o.b.rotation.x = 0;
+        p.o.head.rotation.y = Math.sin(t * 2.5 + p.o.ph) * 0.35;
+      } else if (dSq <= nearAnimSq || (this.frameCounter + i) % 3 === 0) {
         animateWalkPose(p.o, t, 1);
         if (p.o.usingPhone && dSq <= nearAnimSq) {
           p.o.b.rotation.x = -0.55;
@@ -712,13 +849,19 @@ export class NPCManager {
       }
     }
 
-    // Distance-cull static NPCs & station/bus-stand passengers + apply face-detail LOD
+    // Distance-cull static NPCs & station/bus-stand passengers + apply subtle idle & face-detail LOD
     for (let i = 0; i < this.staticPeople.length; i++) {
       const sp = this.staticPeople[i];
       const dSq = (sp.g.position.x - playerX) ** 2 + (sp.g.position.z - playerZ) ** 2;
       const vis = dSq <= cullSq;
       sp.g.visible = vis;
-      if (vis) setNpcDetailLod(sp, dSq <= lodSq);
+      if (vis) {
+        setNpcDetailLod(sp, dSq <= lodSq);
+        if (dSq <= nearAnimSq) {
+          sp.torso.scale.y = 1 + Math.sin(t * 2.1 + sp.ph) * 0.015;
+          sp.head.rotation.y = Math.sin(t * 0.65 + sp.ph) * 0.18;
+        }
+      }
     }
     for (let i = 0; i < this.stationPassengers.length; i++) {
       const st = this.stationPassengers[i];

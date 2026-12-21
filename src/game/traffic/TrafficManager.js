@@ -34,6 +34,7 @@ export class TrafficManager {
     this.vehicleCullDist = 260;
     this._frame = 0;
     this._tollActiveBuf = [];
+    this._groundObsBuf = [];
 
     this.initAmbientTraffic();
     this.initScheduledBuses();
@@ -50,10 +51,10 @@ export class TrafficManager {
     const AT = ['hatch', 'sedan', 'suv', 'sport', 'auto', 'hrgreen', 'sportbike', 'van'];
     for (let k = 0; k < 8; k++) {
       const dir = k % 2 ? -1 : 1;
-      const x = -120 + Math.floor(k / 2) * 70 + (dir > 0 ? 0 : 28);
-      const car = createCarMesh(AT[k], x, 44 + dir * 2.5, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[k % CAR_PAINTS.length], { sharedLights: true });
+      const platoonX = -95 + Math.floor(k / 2) * 34 + (dir > 0 ? 0 : 16);
+      const car = createCarMesh(AT[k], platoonX, 44 + dir * 2.5, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[k % CAR_PAINTS.length], { sharedLights: true });
       this.scene.add(car);
-      this.ai.push({ c: car, dir, x, v: 8 });
+      this.ai.push({ c: car, dir, x: platoonX, v: 9.5 });
     }
 
     const LN = [-88, 88, 132];
@@ -63,9 +64,10 @@ export class TrafficManager {
         for (let k = 0; k < 4; k++) {
           const t = T2[(li * 8 + (dir > 0 ? 0 : 4) + k) % T2.length];
           const z = zc + dir * 2.5;
-          const car = createCarMesh(t, -120 + k * 70 + (dir > 0 ? 0 : 25), z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length], { sharedLights: true });
+          const x = -80 + k * 34 + (dir > 0 ? 0 : 14);
+          const car = createCarMesh(t, x, z, dir > 0 ? Math.PI / 2 : -Math.PI / 2, CAR_PAINTS[(k + li) % CAR_PAINTS.length], { sharedLights: true });
           this.scene.add(car);
-          this.ai2.push({ c: car, dir, x: car.position.x, v: 7, sp: 7 + this.rnd() * 4, z });
+          this.ai2.push({ c: car, dir, x: car.position.x, v: 8.5, sp: 8.5 + this.rnd() * 3.5, z });
         }
       });
     });
@@ -459,6 +461,123 @@ export class TrafficManager {
     }
   }
 
+  _computeForwardClearSpeed(mesh, dirX, dirZ, baseTarget, obsBuf, vehMeta = null, triggerHorn = null) {
+    let tgt = baseTarget;
+    if (tgt <= 0) return 0;
+    const myU = mesh.userData;
+    const myL = myU?.T?.l || 4.4;
+    const myW = myU?.T?.w || 1.9;
+    const mx = mesh.position.x;
+    const mz = mesh.position.z;
+    const myY = mesh.position.y || 0;
+
+    for (let j = 0; j < obsBuf.length; j++) {
+      const ob = obsBuf[j];
+      const o = ob.c;
+      if (!o || o === mesh || !o.visible) continue;
+      if (Math.abs((o.position.y || 0) - myY) > 2.2) continue;
+      const dx = o.position.x - mx;
+      const dz = o.position.z - mz;
+      const ahead = dx * dirX + dz * dirZ;
+      if (ahead <= 0.2 || ahead > 22) continue;
+      const lat = Math.abs(dx * dirZ - dz * dirX);
+      const ou = o.userData;
+      const oW = ou?.T?.w || 1.9;
+      const oL = ou?.T?.l || 4.4;
+      const laneReach = (myW + oW) * 0.5 + 0.45;
+      if (lat < laneReach) {
+        // Natural urban following distance scaled by vehicle sizes (no huge air gaps, zero overlap)
+        const minGap = (myL + oL) * 0.5 + 1.25;
+        if (ahead < minGap + 6.2) {
+          tgt = Math.min(tgt, Math.max(0, (ahead - minGap) * 1.15));
+          if (ahead < minGap + 1.8 && vehMeta && triggerHorn) {
+            triggerHorn(vehMeta, mesh);
+          }
+        }
+      }
+    }
+    return tgt;
+  }
+
+  _separateGroundVehicles(player, drivingCar, obsBuf) {
+    const px = player.x;
+    const pz = player.z;
+    const n = obsBuf.length;
+    for (let i = 0; i < n; i++) {
+      const A = obsBuf[i];
+      const ca = A.c;
+      if (!ca || !ca.visible || ca === drivingCar) continue;
+      if ((ca.position.x - px) ** 2 + (ca.position.z - pz) ** 2 > 76 * 76) continue;
+      const ua = ca.userData;
+      const wa = (ua?.T?.w || 1.9) * 0.48;
+      const la = Math.max(0, (ua?.T?.l || 4.2) * 0.46 - wa);
+      const ha = ua?.h ?? ca.rotation.y ?? 0;
+      const fxa = Math.sin(ha);
+      const fza = Math.cos(ha);
+
+      for (let j = i + 1; j < n; j++) {
+        const B = obsBuf[j];
+        const cb = B.c;
+        if (!cb || !cb.visible || cb === drivingCar) continue;
+        if (Math.abs((ca.position.y || 0) - (cb.position.y || 0)) > 2.2) continue;
+        const ub = cb.userData;
+        const wb = (ub?.T?.w || 1.9) * 0.48;
+        const lb = Math.max(0, (ub?.T?.l || 4.2) * 0.46 - wb);
+        const minSum = wa + wb;
+        const maxReach = la + lb + minSum + 0.35;
+        const adx = ca.position.x - cb.position.x;
+        const adz = ca.position.z - cb.position.z;
+        if (adx * adx + adz * adz > maxReach * maxReach) continue;
+
+        const hb = ub?.h ?? cb.rotation.y ?? 0;
+        const fxb = Math.sin(hb);
+        const fzb = Math.cos(hb);
+
+        let bestPen = 0;
+        let bestNx = 0;
+        let bestNz = 0;
+        for (let s1 = -1; s1 <= 1; s1++) {
+          const p1x = ca.position.x + fxa * la * s1;
+          const p1z = ca.position.z + fza * la * s1;
+          const tProj = Math.max(-lb, Math.min(lb, (p1x - cb.position.x) * fxb + (p1z - cb.position.z) * fzb));
+          const c2x = cb.position.x + fxb * tProj;
+          const c2z = cb.position.z + fzb * tProj;
+          const dx = p1x - c2x;
+          const dz = p1z - c2z;
+          const d = Math.hypot(dx, dz);
+          if (d < minSum && d > 0.001) {
+            const pen = minSum - d;
+            if (pen > bestPen) {
+              bestPen = pen;
+              bestNx = dx / d;
+              bestNz = dz / d;
+            }
+          }
+        }
+
+        if (bestPen > 0.01) {
+          const push = Math.min(bestPen + 0.02, 0.48);
+          const aMovable = A.kind !== 'parked';
+          const bMovable = B.kind !== 'parked';
+          const waShare = aMovable && bMovable ? 0.5 : aMovable ? 1 : 0;
+          const wbShare = aMovable && bMovable ? 0.5 : bMovable ? 1 : 0;
+          if (waShare > 0) {
+            ca.position.x += bestNx * push * waShare;
+            ca.position.z += bestNz * push * waShare;
+            if (A.kind === 'x') A.meta.x = ca.position.x;
+            if (A.kind === 'toll') A.meta.z = ca.position.z;
+          }
+          if (wbShare > 0) {
+            cb.position.x -= bestNx * push * wbShare;
+            cb.position.z -= bestNz * push * wbShare;
+            if (B.kind === 'x') B.meta.x = cb.position.x;
+            if (B.kind === 'toll') B.meta.z = cb.position.z;
+          }
+        }
+      }
+    }
+  }
+
   update(dt, { player, drivingCar, ewLight, barClosed, toast }) {
     this._frame++;
     const cullEff = Math.max(105, this.vehicleCullDist);
@@ -475,6 +594,32 @@ export class TrafficManager {
       const pan = Math.max(-0.8, Math.min(0.8, dx / 45));
       this.audioSystem.playHorn(mesh.userData?.type || 'car', dist, pan, false);
     };
+
+    // Build shared ground obstacle buffer once per frame (zero heap churn)
+    const obsBuf = this._groundObsBuf;
+    let obsLen = 0;
+    const pushObs = (c, meta, kind) => {
+      if (!c || !c.visible) return;
+      if (obsLen < obsBuf.length) {
+        const slot = obsBuf[obsLen++];
+        slot.c = c;
+        slot.meta = meta;
+        slot.kind = kind;
+      } else {
+        obsBuf.push({ c, meta, kind });
+        obsLen++;
+      }
+    };
+    for (let k = 0; k < this.ai.length; k++) pushObs(this.ai[k].c, this.ai[k], 'x');
+    for (let k = 0; k < this.ai2.length; k++) pushObs(this.ai2[k].c, this.ai2[k], 'x');
+    for (let k = 0; k < this.buses.length; k++) pushObs(this.buses[k].c, this.buses[k], 'bus');
+    for (let k = 0; k < this.tollCars.length; k++) pushObs(this.tollCars[k].c, this.tollCars[k], 'toll');
+    const parkedCars = this.vehicleManager?.cars || [];
+    for (let k = 0; k < parkedCars.length; k++) {
+      if (parkedCars[k] !== drivingCar) pushObs(parkedCars[k], null, 'parked');
+    }
+    if (drivingCar) pushObs(drivingCar, null, 'player');
+    obsBuf.length = obsLen;
 
     // AI 1 on z = 44 (never despawn/hide right in front of the player)
     const aiArr = this.ai;
@@ -508,25 +653,10 @@ export class TrafficManager {
         const dL = (xl - a.x) * a.dir;
         if (ewLight !== 'G' && dL > -0.5 && dL < 18) tgt = Math.min(tgt, Math.max(0, dL - 1.5) * 0.9);
 
-        for (let j = 0; j < aiArr.length; j++) {
-          const b = aiArr[j];
-          if (b !== a && b.dir === a.dir && b.c.visible) {
-            const g = (b.x - a.x) * a.dir;
-            const minGap = ((a.c.userData?.T?.l || 4.4) + (b.c.userData?.T?.l || 4.4)) * 0.5 + 3.2;
-            if (g > 0 && g < minGap + 8) tgt = Math.min(tgt, Math.max(0, g - minGap) * 0.9);
-          }
-        }
-        if (drivingCar && Math.abs(drivingCar.position.y || 0) < 2.2) {
-          const dx = (drivingCar.position.x - a.x) * a.dir;
-          const dz = Math.abs(drivingCar.position.z - a.c.position.z);
-          if (dx > 0 && dx < 14 && dz < 3.1) {
-            tgt = Math.min(tgt, Math.max(0, dx - 6.5) * 0.8);
-            if (dx < 11) triggerAiHorn(a, a.c);
-          }
-        }
+        tgt = this._computeForwardClearSpeed(a.c, a.dir, 0, tgt, obsBuf, a, triggerAiHorn);
       }
 
-      const aiAccel = tgt < a.v ? 4.2 : 2.2;
+      const aiAccel = tgt < a.v ? 6.4 : 3.8;
       a.v += (tgt - a.v) * Math.min(1, dt * aiAccel);
       a.x += a.dir * a.v * dt;
       if (a.x > 240) a.x = -230;
@@ -570,24 +700,16 @@ export class TrafficManager {
           const dL = (xi - a.dir * 8 - a.x) * a.dir;
           if (ewLight !== 'G' && dL > -0.5 && dL < 16) tg = Math.min(tg, Math.max(0, dL - 1.5) * 0.9);
         }
-        for (let j = 0; j < ai2Arr.length; j++) {
-          const b = ai2Arr[j];
-          if (b !== a && b.dir === a.dir && b.z === a.z && b.c.visible) {
-            const g = (b.x - a.x) * a.dir;
-            const minGap = ((a.c.userData?.T?.l || 4.4) + (b.c.userData?.T?.l || 4.4)) * 0.5 + 3.0;
-            if (g > 0 && g < minGap + 8) tg = Math.min(tg, Math.max(0, g - minGap) * 0.85);
-          }
+        // Yield at railway fatak crossing on Barsat Rd (x=260) & West Loop (x=-154) when barriers close
+        if (barClosed) {
+          const dEastCr = (260 - a.dir * 10 - a.x) * a.dir;
+          if (a.z === 0 && dEastCr > -0.5 && dEastCr < 20) tg = Math.min(tg, Math.max(0, dEastCr - 2) * 0.7);
+          const dWestCr = (-154 - a.dir * 10 - a.x) * a.dir;
+          if (Math.abs(a.z) < 160 && dWestCr > -0.5 && dWestCr < 20) tg = Math.min(tg, Math.max(0, dWestCr - 2) * 0.7);
         }
-        if (drivingCar && Math.abs(drivingCar.position.y || 0) < 2.2) {
-          const dx = (drivingCar.position.x - a.x) * a.dir;
-          const dz = Math.abs(drivingCar.position.z - a.z);
-          if (dx > 0 && dx < 14 && dz < 3.1) {
-            tg = Math.min(tg, Math.max(0, dx - 6.5) * 0.75);
-            if (dx < 11) triggerAiHorn(a, a.c);
-          }
-        }
+        tg = this._computeForwardClearSpeed(a.c, a.dir, 0, tg, obsBuf, a, triggerAiHorn);
       }
-      const ai2Accel = tg < a.v ? 4.2 : 2.2;
+      const ai2Accel = tg < a.v ? 6.4 : 3.8;
       a.v += (tg - a.v) * Math.min(1, dt * ai2Accel);
       a.x += a.dir * a.v * dt;
       const minX = a.minX !== undefined ? a.minX : -130;
@@ -628,19 +750,10 @@ export class TrafficManager {
         const cruise = b.sp || 8.5;
         let tgtBusSp = b.impactPause > 0 ? 0 : cruise * Math.max(0.25, Math.cos(df));
 
-        if (drivingCar && b.c.visible && Math.abs((drivingCar.position.y || 0) - (b.c.position.y || 0)) < 2.2) {
-          const fx = Math.sin(b.h);
-          const fz = Math.cos(b.h);
-          const rx = drivingCar.position.x - b.c.position.x;
-          const rz = drivingCar.position.z - b.c.position.z;
-          const ahead = rx * fx + rz * fz;
-          const lat = Math.abs(rx * fz - rz * fx);
-          if (ahead > 2.5 && ahead < 15 && lat < 3.4) {
-            tgtBusSp = Math.min(tgtBusSp, Math.max(0, ahead - 7.5) * 0.9);
-            if (ahead < 12) triggerAiHorn(b, b.c);
-          }
-        }
-        b.curSp = (b.curSp || 0) + (tgtBusSp - (b.curSp || 0)) * Math.min(1, dt * 3.4);
+        const fx = Math.sin(b.h);
+        const fz = Math.cos(b.h);
+        tgtBusSp = this._computeForwardClearSpeed(b.c, fx, fz, tgtBusSp, obsBuf, b, triggerAiHorn);
+        b.curSp = (b.curSp || 0) + (tgtBusSp - (b.curSp || 0)) * Math.min(1, dt * 4.2);
 
         if (d > 1.0) {
           b.c.position.x += Math.sin(b.h) * b.curSp * dt;
@@ -706,6 +819,15 @@ export class TrafficManager {
         continue;
       }
       let speed = f.sp;
+      for (let fj = 0; fj < this.flyoverCars.length; fj++) {
+        const fb = this.flyoverCars[fj];
+        if (fb === f || fb.fo !== fo || fb.dir !== f.dir || !fb.c.visible) continue;
+        const gap = (fb.s - f.s) * f.dir;
+        const fMin = ((f.c.userData?.T?.l || 4.4) + (fb.c.userData?.T?.l || 4.4)) * 0.5 + 1.5;
+        if (gap > 0 && gap < fMin + 6.5) {
+          speed = Math.min(speed, Math.max(0, (gap - fMin) * 1.1));
+        }
+      }
       if (drivingCar && Math.abs((drivingCar.position.y || 0) - (f.c.position.y || 0)) < 2.4) {
         const dcAxis = fo.axis === 'x' ? drivingCar.position.x : drivingCar.position.z;
         const dcCross = fo.axis === 'x' ? drivingCar.position.z : drivingCar.position.x;
@@ -753,6 +875,19 @@ export class TrafficManager {
       const df = normalizeAngle(Math.atan2(dx, dz) - ic.h);
       ic.h += Math.max(-2.6 * dt, Math.min(2.6 * dt, df));
       let curSp = ic.sp * Math.max(0.25, Math.cos(df));
+      const ifx = Math.sin(ic.h);
+      const ifz = Math.cos(ic.h);
+      for (let ij = 0; ij < this.interchangeCars.length; ij++) {
+        const ib = this.interchangeCars[ij];
+        if (ib === ic || !ib.c.visible || Math.abs(ib.y - ic.y) > 2.2) continue;
+        const rx = ib.c.position.x - ic.c.position.x;
+        const rz = ib.c.position.z - ic.c.position.z;
+        const ahead = rx * ifx + rz * ifz;
+        const lat = Math.abs(rx * ifz - rz * ifx);
+        if (ahead > 0 && ahead < 16 && lat < 3.2) {
+          curSp = Math.min(curSp, Math.max(0, ahead - 7.5) * 0.85);
+        }
+      }
       if (drivingCar && Math.abs((drivingCar.position.y || 0) - ic.y) < 2.4 && Math.hypot(drivingCar.position.x - ic.c.position.x, drivingCar.position.z - ic.c.position.z) < 11) {
         curSp = 0;
       }
@@ -818,17 +953,8 @@ export class TrafficManager {
         tc.impactPause = Math.max(0, tc.impactPause - dt);
         tgtSp = 0;
       }
-      // Toll lane vehicle spacing + yield for player car
-      for (let oj = 0; oj < this.tollCars.length; oj++) {
-        const ot = this.tollCars[oj];
-        if (ot === tc || ot.dir !== tc.dir || Math.abs(ot.x - tc.x) > 1.8) continue;
-        const g = (ot.z - tc.z) * tc.dir;
-        if (g > 0 && g < 15) tgtSp = Math.min(tgtSp, Math.max(0, g - 8.5) * 0.85);
-      }
-      if (drivingCar && Math.abs((drivingCar.position.y || 0)) < 2.2 && Math.abs(drivingCar.position.x - tc.x) < 2.8) {
-        const gapP = (drivingCar.position.z - tc.z) * tc.dir;
-        if (gapP > 0 && gapP < 15) tgtSp = Math.min(tgtSp, Math.max(0, gapP - 7.5) * 0.85);
-      }
+      // Toll lane vehicle spacing + full cross-obstacle yield
+      tgtSp = this._computeForwardClearSpeed(tc.c, 0, tc.dir, tgtSp, obsBuf, tc, triggerAiHorn);
 
       tc.v += (tgtSp - tc.v) * Math.min(1, dt * 3.2);
       tc.z += tc.dir * tc.v * dt;
@@ -839,6 +965,9 @@ export class TrafficManager {
       tc.c.visible = tVisSq <= cullSq;
       if (tc.c.visible) setVehicleLod(tc.c, tVisSq <= detailSq);
     }
+
+      // Enforce mutual ground vehicle separation (zero overlapping traffic or parked cars)
+      this._separateGroundVehicles(player, drivingCar, obsBuf);
 
     // Hit checks & vehicle bumps when driving (oriented hull capsules, tangential slide, suspension impulse, zero snap)
     if (drivingCar) {
@@ -918,10 +1047,18 @@ export class TrafficManager {
           }
 
           if (bestPen > 0) {
-            // Smooth depenetration without teleport snaps
+            // Smooth mutually-split depenetration so neither vehicle overlaps or teleports
             const push = Math.min(bestPen + 0.02, 0.85);
-            drivingCar.position.x += bestNx * push;
-            drivingCar.position.z += bestNz * push;
+            const oppHeavy = oppMeta && ou?.T?.category && (ou.T.category === 'bus' || ou.T.category === 'truck');
+            const playerShare = oppMeta && !oppHeavy ? 0.65 : 1.0;
+            drivingCar.position.x += bestNx * push * playerShare;
+            drivingCar.position.z += bestNz * push * playerShare;
+            if (playerShare < 1.0) {
+              o.position.x -= bestNx * push * (1 - playerShare);
+              o.position.z -= bestNz * push * (1 - playerShare);
+              if (typeof oppMeta.x === 'number') oppMeta.x = o.position.x;
+              if (typeof oppMeta.z === 'number') oppMeta.z = o.position.z;
+            }
             player.x = drivingCar.position.x;
             player.z = drivingCar.position.z;
 

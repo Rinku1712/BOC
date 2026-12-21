@@ -63,7 +63,8 @@ export function createArjunRig() {
   });
   const nose = makeMesh(new THREE.ConeGeometry(0.026, 0.065, 6), skin, 0, -0.02, 0.185, false);
   nose.rotation.x = Math.PI / 2;
-  head.add(nose);
+  const mouth = makeMesh(new THREE.BoxGeometry(0.056, 0.014, 0.016), makeMat(0x8c4740, { roughness: 0.55 }), 0, -0.078, 0.168, false);
+  head.add(nose, mouth);
 
   // Aviator Shades
   const shades = new THREE.Group();

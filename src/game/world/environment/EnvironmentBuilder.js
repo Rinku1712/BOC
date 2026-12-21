@@ -280,9 +280,10 @@ export function buildEnvironment(scene, collisionSystem) {
   addRoad(242, 16, 416, 0, false);
   for (let segX = 315; segX <= 495; segX += 46) {
     scene.add(
-      makeMesh(new THREE.BoxGeometry(34, 0.22, 0.8), makeMat(0xb8bcc2), segX, 0.11, 0, false),
-      makeMesh(new THREE.BoxGeometry(34, 0.05, 0.2), makeMat(0xe5a93c), segX, 0.23, 0, false)
+      makeMesh(new THREE.BoxGeometry(34, 0.28, 0.8), makeMat(0xb8bcc2), segX, 0.14, 0, false),
+      makeMesh(new THREE.BoxGeometry(34, 0.06, 0.22), makeMat(0xe5a93c), segX, 0.29, 0, false)
     );
+    collisionSystem.addBox(segX, 0, 34, 0.82, 1.0, { vehicleOnly: true });
   }
   [-9.5, 9.5].forEach((fz) => {
     const fp = makeMesh(new THREE.PlaneGeometry(236, 3), footpathMat, 415, 0.032, fz, false);
@@ -401,10 +402,24 @@ export function buildEnvironment(scene, collisionSystem) {
 
     // Main Elevated Deck + Side Crash Barriers (respecting open interchange ramp throats)
     addDeckPart(isX ? deckMid : f.crossCenter, h - 0.4, isX ? f.crossCenter : deckMid, deckLen, 0.8, 0);
-    [-f.halfWidth + 0.2, f.halfWidth - 0.2].forEach((sideOff) => {
+    [-f.halfWidth + 0.18, f.halfWidth - 0.18].forEach((sideOff) => {
       const gaps = !isX && sideOff > 0 && f.eastBarrierGaps ? f.eastBarrierGaps : [];
       addBarrierSegments(f.deckStart, f.deckEnd, sideOff, gaps);
     });
+    // Physical concrete Jersey center median divider along Haryana Elevated Expressway main spans
+    if (f.id === 'haryana_elevated_main') {
+      [
+        [f.deckStart, -32],
+        [32, f.deckEnd],
+      ].forEach(([m0, m1]) => {
+        const mLen = m1 - m0;
+        const mMid = (m0 + m1) * 0.5;
+        scene.add(
+          makeMesh(new THREE.BoxGeometry(0.42, 0.78, mLen), barrierMat, f.crossCenter, h + 0.39, mMid, false),
+          makeMesh(new THREE.BoxGeometry(0.44, 0.08, mLen), lineMat, f.crossCenter, h + 0.79, mMid, false)
+        );
+      });
+    }
 
     // Instanced Streetlights along elevated deck (minimal draw calls)
     const lampStep = deckLen > 400 ? 52 : 26;
@@ -432,18 +447,35 @@ export function buildEnvironment(scene, collisionSystem) {
       scene.add(fPoleInst, fBulbInst);
     }
 
-    // Sloped Entry/Exit Ramps + Ramp Crash Curbs
+    // Sloped Entry/Exit Ramps + Matching Sloped Crash Barriers (prevent falling off ramp edges)
+    const addRampBarriers = (midPos, hyp, slopeAng) => {
+      [-f.halfWidth + 0.18, f.halfWidth - 0.18].forEach((sideOff) => {
+        const b = makeMesh(
+          new THREE.BoxGeometry(isX ? hyp : 0.36, 0.85, isX ? 0.36 : hyp),
+          barrierMat,
+          isX ? midPos : f.crossCenter + sideOff,
+          h / 2 + 0.42,
+          isX ? f.crossCenter + sideOff : midPos,
+          false
+        );
+        if (isX) b.rotation.z = slopeAng;
+        else b.rotation.x = slopeAng;
+        scene.add(b);
+      });
+    };
     if (ramp1Len > 0.5) {
       const hyp1 = Math.hypot(ramp1Len, h);
       const ang1 = Math.atan2(h, ramp1Len);
       const mid1 = (f.rampStart + f.deckStart) / 2;
       addDeckPart(isX ? mid1 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid1, hyp1, 0.8, isX ? ang1 : -ang1);
+      addRampBarriers(mid1, hyp1, isX ? ang1 : -ang1);
     }
     if (ramp2Len > 0.5) {
       const hyp2 = Math.hypot(ramp2Len, h);
       const ang2 = Math.atan2(h, ramp2Len);
       const mid2 = (f.deckEnd + f.rampEnd) / 2;
       addDeckPart(isX ? mid2 : f.crossCenter, h / 2 - 0.4, isX ? f.crossCenter : mid2, hyp2, 0.8, isX ? -ang2 : ang2);
+      addRampBarriers(mid2, hyp2, isX ? -ang2 : ang2);
     }
 
     // Concrete Support Piers (h: 5.0 collider so elevated vehicles pass unobstructed overhead)
@@ -579,10 +611,12 @@ export function buildEnvironment(scene, collisionSystem) {
       if (s === 0 && isCommercial) {
         addDetailBox(w * 0.72, 2.2, d + 0.14, shutterMat, x, 1.3, z);
         addDetailBox(w * 0.85, 0.65, d + 0.2, cachedMat(trim), x, 2.85, z);
+        // Painted commercial awning overhang
+        addDetailBox(w * 0.82, 0.14, 1.5, cachedMat(trim), x, 2.68, z + d / 2 + 0.75);
       } else {
         addDetailBox(w + 0.12, 1.0, d + 0.12, windowMat, x, fy, z);
         addDetailBox(w + 0.52, 0.16, d + 0.52, cachedMat(0xd6d2c8), x, fy + 0.65, z);
-        // Window horizontal safety grille bar + split AC condenser on upper floors
+        // Window horizontal safety grille bar + balcony + split AC condenser on upper floors
         if (!isCommercial && w >= 7) {
           addDetailBox(w * 0.45, 0.08, 0.08, grillMat, x, fy, z + d / 2 + 0.08);
         }
@@ -594,6 +628,11 @@ export function buildEnvironment(scene, collisionSystem) {
           }
         }
       }
+    }
+
+    // Sloped terracotta gable eaves on alternating Indian houses for skyline silhouette variety
+    if (!isCommercial && !isKothi && absIdx % 2 === 1) {
+      addDetailBox(w + 0.75, 0.32, d + 0.75, brickMat, x, h + 0.45, z);
     }
 
     // House Archetype Front Entrances, Porticos, Gardens & Iron Compound Gates
@@ -970,6 +1009,32 @@ export function buildEnvironment(scene, collisionSystem) {
     f.rotation.x = -Math.PI / 2;
     scene.add(f);
   }
+
+  // Batched Instanced Zebra Crosswalks at key city intersections (1 single draw call)
+  const crossStripes = [];
+  [
+    [0, -44],
+    [0, 44],
+    [-44, 0],
+    [44, 0],
+    [88, 0],
+    [-88, 0],
+  ].forEach(([ix, iz]) => {
+    for (let s = -2; s <= 2; s++) {
+      crossStripes.push([ix + s * 1.4, iz + 6.5, 0.72, 3.0]);
+      crossStripes.push([ix + 6.5, iz + s * 1.4, 3.0, 0.72]);
+    }
+  });
+  const zebraInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), makeMat(0xf1f5f9, { roughness: 0.75 }), crossStripes.length);
+  zebraInst.receiveShadow = true;
+  crossStripes.forEach(([cx, cz, sw, sd], idx) => {
+    dm.position.set(cx, 0.036, cz);
+    dm.rotation.set(-Math.PI / 2, 0, 0);
+    dm.scale.set(sw, sd, 1);
+    dm.updateMatrix();
+    zebraInst.setMatrixAt(idx, dm.matrix);
+  });
+  scene.add(zebraInst);
 
   // Batched Instanced Streetlights (replaces 150+ individual draw calls with 2 InstancedMesh calls)
   const lampSpecs = [];

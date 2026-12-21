@@ -80,10 +80,10 @@ export const PANIPAT_FLYOVERS = [
   },
 ];
 
-export function evaluateFlyoverAt(f, x, z) {
+export function evaluateFlyoverAt(f, x, z, tolerance = 0) {
   const along = f.axis === 'x' ? x : z;
   const cross = f.axis === 'x' ? z : x;
-  if (Math.abs(cross - f.crossCenter) > f.halfWidth) return null;
+  if (Math.abs(cross - f.crossCenter) > f.halfWidth + tolerance) return null;
   const minAlong = f.openStartCap ? f.rampStart - 0.6 : f.rampStart;
   if (along < minAlong || along > f.rampEnd) return null;
 
@@ -177,6 +177,8 @@ export class CollisionSystem {
     this.colliders = [];
     this.grid = new Map();
     this._queryStamp = 0;
+    this.lastHitNormal = { x: 0, z: 0, isBarrier: false };
+    this.lastVehicleHit = null;
   }
 
   _insertIntoGrid(col) {
@@ -307,6 +309,9 @@ export class CollisionSystem {
     const ey = entity.y ?? 0;
     const r2 = radius * radius;
     let hitAny = false;
+    let lastNx = 0;
+    let lastNz = 0;
+    let lastIsBarrier = false;
 
     for (let pass = 0; pass < 2; pass++) {
       let moved = false;
@@ -327,51 +332,94 @@ export class CollisionSystem {
           hitAny = true;
           if (d2 > 1e-6) {
             const d = Math.sqrt(d2);
-            entity.x += (dx / d) * (radius - d);
-            entity.z += (dz / d) * (radius - d);
+            const ux = dx / d;
+            const uz = dz / d;
+            entity.x += ux * (radius - d);
+            entity.z += uz * (radius - d);
+            lastNx = ux;
+            lastNz = uz;
           } else {
             // Inside AABB: push cleanly out along nearest face
             const dLeft = Math.abs(entity.x - b.x0);
             const dRight = Math.abs(b.x1 - entity.x);
             const dTop = Math.abs(entity.z - b.z0);
-            const dBot = Math.abs(b.z1 - entity.z);
+            const dBot = Math.abs(entity.z - b.z1);
             const minD = Math.min(dLeft, dRight, dTop, dBot);
-            if (minD === dLeft) entity.x = b.x0 - radius;
-            else if (minD === dRight) entity.x = b.x1 + radius;
-            else if (minD === dTop) entity.z = b.z0 - radius;
-            else entity.z = b.z1 + radius;
+            if (minD === dLeft) { entity.x = b.x0 - radius; lastNx = -1; lastNz = 0; }
+            else if (minD === dRight) { entity.x = b.x1 + radius; lastNx = 1; lastNz = 0; }
+            else if (minD === dTop) { entity.z = b.z0 - radius; lastNx = 0; lastNz = -1; }
+            else { entity.z = b.z1 + radius; lastNx = 0; lastNz = 1; }
           }
         }
       });
       if (!moved) break;
     }
 
-    // Keep vehicles/player safely inside elevated flyover side guardrails when on deck (open at ramp merge throats)
-    if (ey > 1.4) {
-      const hits = [];
-      for (const f of PANIPAT_FLYOVERS) {
-        const hit = evaluateFlyoverAt(f, entity.x, entity.z);
-        if (hit && hit.y > 1.4 && Math.abs(ey - hit.y) < 2.2) {
-          hits.push(hit);
+    // Solid physical flyover side barriers & concrete center median dividers (covers full deck + sloped ramps)
+    const hits = [];
+    for (const f of PANIPAT_FLYOVERS) {
+      const hit = evaluateFlyoverAt(f, entity.x, entity.z, 1.05);
+      if (hit && hit.y > 0.25 && Math.abs(ey - hit.y) < 1.85) {
+        hits.push(hit);
+      }
+    }
+    if (hits.length === 1) {
+      const hit = hits[0];
+      const f = hit.flyover;
+      const along = f.axis === 'x' ? entity.x : entity.z;
+      const gapOpen =
+        f.eastBarrierGaps &&
+        hit.crossOffset > 0 &&
+        f.eastBarrierGaps.some(([g0, g1]) => along >= g0 && along <= g1);
+
+      const maxOff = f.halfWidth - radius - 0.36;
+      if (!gapOpen && Math.abs(hit.crossOffset) > maxOff) {
+        const s = Math.sign(hit.crossOffset || 1);
+        const clamped = s * maxOff;
+        if (f.axis === 'x') {
+          entity.z = f.crossCenter + clamped;
+          lastNx = 0;
+          lastNz = -s;
+        } else {
+          entity.x = f.crossCenter + clamped;
+          lastNx = -s;
+          lastNz = 0;
+        }
+        hitAny = true;
+        lastIsBarrier = true;
+      }
+
+      // Solid center concrete Jersey divider on Haryana Elevated Expressway (haryana_elevated_main)
+      if (f.id === 'haryana_elevated_main' && Math.abs(entity.z) >= 32 && entity.z >= f.deckStart && entity.z <= f.deckEnd) {
+        const minCenterOff = 0.21 + radius;
+        if (Math.abs(hit.crossOffset) < minCenterOff) {
+          const laneSide = hit.crossOffset >= 0 ? 1 : -1;
+          entity.x = f.crossCenter + laneSide * minCenterOff;
+          lastNx = laneSide;
+          lastNz = 0;
+          hitAny = true;
+          lastIsBarrier = true;
         }
       }
-      if (hits.length === 1) {
-        const hit = hits[0];
-        const f = hit.flyover;
-        const maxOff = f.halfWidth - radius - 0.35;
-        if (Math.abs(hit.crossOffset) > maxOff) {
-          const clamped = Math.sign(hit.crossOffset) * maxOff;
-          if (f.axis === 'x') entity.z = f.crossCenter + clamped;
-          else entity.x = f.crossCenter + clamped;
-        }
-      } else if (hits.length >= 2) {
-        // Inside merge throat with East slip ramps: keep West edge guardrail solid cleanly
-        const mainHit = hits.find((h) => h.flyover.id === 'haryana_elevated_main');
-        if (mainHit) {
-          const minX = mainHit.flyover.crossCenter - mainHit.flyover.halfWidth + radius + 0.35;
-          if (entity.x < minX) entity.x = minX;
+    } else if (hits.length >= 2) {
+      // Inside merge throat with East slip ramps: keep West edge guardrail solid cleanly
+      const mainHit = hits.find((h) => h.flyover.id === 'haryana_elevated_main');
+      if (mainHit) {
+        const minX = mainHit.flyover.crossCenter - mainHit.flyover.halfWidth + radius + 0.36;
+        if (entity.x < minX) {
+          entity.x = minX;
+          lastNx = 1;
+          lastNz = 0;
+          hitAny = true;
+          lastIsBarrier = true;
         }
       }
+    }
+
+    if (hitAny) {
+      this.lastHitNormal.x = lastNx;
+      this.lastHitNormal.z = lastNz;
+      this.lastHitNormal.isBarrier = lastIsBarrier;
     }
     return hitAny;
   }
@@ -392,6 +440,9 @@ export class CollisionSystem {
     let collided = false;
 
     const allowRail = T.category === 'car' || T.category === 'bike' || T.category === 'threewheeler';
+    let netNx = 0;
+    let netNz = 0;
+    let hitBarrier = false;
     for (let i = 0; i < offsets.length; i++) {
       const off = offsets[i];
       const probe = {
@@ -404,8 +455,17 @@ export class CollisionSystem {
       if (this.resolveEntity(probe, radius, true, allowRail)) {
         car.position.x += probe.x - ox;
         car.position.z += probe.z - oz;
+        netNx += this.lastHitNormal.x;
+        netNz += this.lastHitNormal.z;
+        if (this.lastHitNormal.isBarrier) hitBarrier = true;
         collided = true;
       }
+    }
+    if (collided) {
+      const len = Math.hypot(netNx, netNz) || 1;
+      this.lastVehicleHit = { nx: netNx / len, nz: netNz / len, isBarrier: hitBarrier };
+    } else {
+      this.lastVehicleHit = null;
     }
     return collided;
   }

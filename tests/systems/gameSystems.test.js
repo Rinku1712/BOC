@@ -39,6 +39,8 @@ import { TrafficSignals } from '@/game/traffic/TrafficSignals';
 import { ChallanSystem } from '@/game/systems/ChallanSystem';
 import { buildEnvironment, isBlockedForVegetation, isPointOnPanipatRoad } from '@/game/world/environment/EnvironmentBuilder';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
+import { CONTRACT_MISSIONS, ContractMissionSystem } from '@/game/missions/ContractMissionSystem';
+import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import * as THREE from 'three';
 
 describe('Game Core Systems', () => {
@@ -1425,5 +1427,100 @@ describe('Game Core Systems', () => {
     expect(dAfter).toBeGreaterThanOrEqual(4.5);
     expect(dAfter).toBeLessThan(12);
     expect(car.visible).toBe(true);
+  });
+
+  it('prevents vehicle overlaps in heavy traffic, completes both optional contract missions, and renders clouds, dust & curb-yielding NPCs', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const audio = new AudioSystem();
+    const vm = new VehicleManager(scene);
+    const nm = new NPCManager(scene);
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const player = createInitialPlayerState();
+    player.x = 0;
+    player.z = 44;
+
+    // 1. Force two AI vehicles into overlapping positions on z = 44 near player & verify smooth non-overlapping separation
+    const a0 = tm.ai[0];
+    const a1 = tm.ai[1];
+    a0.x = 8;
+    a0.c.position.set(8, 0, 44 + a0.dir * 2.5);
+    a0.c.visible = true;
+    a1.x = 9.0;
+    a1.c.position.set(9.0, 0, 44 + a0.dir * 2.5);
+    a1.dir = a0.dir;
+    a1.c.visible = true;
+
+    for (let s = 0; s < 15; s++) {
+      tm.update(0.05, { player, drivingCar: null, ewLight: 'G', barClosed: false, toast: () => {} });
+    }
+    const aiDist = Math.hypot(a0.c.position.x - a1.c.position.x, a0.c.position.z - a1.c.position.z);
+    expect(aiDist).toBeGreaterThan(1.8);
+
+    // Parked player vehicle ahead causes approaching AI car to brake smoothly rather than collide
+    const parked = vm.cars[0];
+    parked.position.set(22, 0, a0.c.position.z);
+    parked.visible = true;
+    a0.dir = 1;
+    a0.x = 14;
+    a0.v = 9;
+    a0.c.position.set(14, 0, parked.position.z);
+    for (let s = 0; s < 12; s++) {
+      tm.update(0.05, { player, drivingCar: null, ewLight: 'G', barClosed: false, toast: () => {} });
+    }
+    expect(a0.v).toBeLessThan(6.5);
+
+    // 2. ContractMissionSystem: Emergency Medical Supply (with timer bonus) & Official Document Delivery (with cancel & wallet)
+    const cms = new ContractMissionSystem(scene);
+    player.money = 500;
+    expect(cms.startMission('emergency_medical_supply', player)).toBe(true);
+    expect(cms.active).toBe(true);
+    expect(cms.phase).toBe('pickup');
+    expect(cms.startMission('official_document_delivery', player)).toBe(false); // prevents duplicates
+
+    // Tick timer & move to Barsat Medical Depot pickup
+    player.x = CONTRACT_MISSIONS.emergency_medical_supply.pickup.x;
+    player.z = CONTRACT_MISSIONS.emergency_medical_supply.pickup.z;
+    const pickEvt = cms.update(1.0, { player, audioSystem: audio });
+    expect(pickEvt?.pickedUp).toBe(true);
+    expect(cms.phase).toBe('deliver');
+    expect(cms.timeLeftSec).toBeLessThan(CONTRACT_MISSIONS.emergency_medical_supply.timeLimitSec);
+
+    // Move to Government Hospital drop-off -> pays base + bonus
+    player.x = CONTRACT_MISSIONS.emergency_medical_supply.dropoff.x;
+    player.z = CONTRACT_MISSIONS.emergency_medical_supply.dropoff.z;
+    const compMed = cms.update(0.5, { player, audioSystem: audio });
+    expect(compMed?.completed).toBe(true);
+    expect(compMed.summary.totalEarned).toBe(900);
+    expect(player.money).toBe(1400);
+    expect(cms.active).toBe(false);
+
+    // Official Document Delivery: start -> cancel works -> restart & complete -> +₹800
+    expect(cms.startMission('official_document_delivery', player)).toBe(true);
+    expect(cms.cancelMission()).toBe(true);
+    expect(cms.active).toBe(false);
+    expect(cms.startMission('official_document_delivery', player, { startAtDeliver: true })).toBe(true);
+    player.x = CONTRACT_MISSIONS.official_document_delivery.dropoff.x;
+    player.z = CONTRACT_MISSIONS.official_document_delivery.dropoff.z;
+    const compDoc = cms.update(0.5, { player, audioSystem: audio });
+    expect(compDoc?.completed).toBe(true);
+    expect(compDoc.summary.totalEarned).toBe(800);
+    expect(player.money).toBe(2200);
+
+    // 3. WeatherSystem sky clouds + dry high-speed dust vs rain toggle & VehicleController rail sound/high-speed check
+    const ws = new WeatherSystem(scene);
+    ws.setDensity(0.35);
+    ws.update(0.1, false, 0, 0, { drivingSpeed: 18, timeMinutes: 1080 });
+    expect(ws.clouds.visible).toBe(true);
+    expect(ws.dust.visible).toBe(true);
+    expect(ws.rain.visible).toBe(false);
+    ws.update(0.1, true, 0, 0, { drivingSpeed: 18, timeMinutes: 1080 });
+    expect(ws.dust.visible).toBe(false);
+    expect(ws.rain.visible).toBe(true);
+
+    // Safe guard checks for new rail-clack and brake-screech AudioSystem methods without active AudioContext
+    expect(audio.playRailTrackClick(18, 'car')).toBe(false);
+    expect(audio.playBrakeScreech(0.8)).toBe(false);
+    expect(nm.staticPeople.length).toBeGreaterThanOrEqual(5);
   });
 });
