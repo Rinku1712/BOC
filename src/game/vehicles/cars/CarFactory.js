@@ -102,9 +102,10 @@ function getWheelGeos(radius, width) {
   return entry;
 }
 
-function addWheel(g, x, y, z, radius, width, tireMat = SHARED_MATS.tire, rimMat = SHARED_MATS.rim) {
-  const wg = new THREE.Group();
-  wg.position.set(x, y, z);
+function addWheel(g, x, y, z, radius, width, tireMat = SHARED_MATS.tire, rimMat = SHARED_MATS.rim, isFront = false, registry = null) {
+  const steerPivot = new THREE.Group();
+  steerPivot.position.set(x, y, z);
+  const spinGroup = new THREE.Group();
   const geos = getWheelGeos(radius, width);
   const tire = makeMesh(geos.tire, tireMat);
   tire.rotation.z = Math.PI / 2;
@@ -112,8 +113,75 @@ function addWheel(g, x, y, z, radius, width, tireMat = SHARED_MATS.tire, rimMat 
   rim.rotation.z = Math.PI / 2;
   const hub = makeMesh(geos.hub, SHARED_MATS.hub, 0, 0, 0, false);
   hub.rotation.z = Math.PI / 2;
-  wg.add(tire, rim, hub);
-  g.add(wg);
+  spinGroup.add(tire, rim, hub);
+  // Multi-spoke alloy bars so tire spin & steering are visibly crisp up close (LOD-hidden far away)
+  const spokeGeo = boxG(width + 0.03, radius * 1.1, 0.042);
+  for (let sp = 0; sp < 3; sp++) {
+    const spoke = makeMesh(spokeGeo, SHARED_MATS.hub, 0, 0, 0, false);
+    spoke.rotation.x = (sp * Math.PI) / 3;
+    spinGroup.add(spoke);
+  }
+  steerPivot.add(spinGroup);
+  g.add(steerPivot);
+  if (registry) {
+    registry.spinGroups.push(spinGroup);
+    registry.wheelRadii.push(radius);
+    if (isFront) registry.frontPivots.push(steerPivot);
+    registry.dynamicNodes.add(steerPivot);
+    registry.dynamicNodes.add(spinGroup);
+  }
+  return steerPivot;
+}
+
+function getSculptedHullGeo(type, T, bodyY, bodyH, cabinH, cabinZ, cabinL) {
+  const key = `hull|${type}|${T.w.toFixed(2)}|${T.l.toFixed(2)}`;
+  let g = CAR_GEO_CACHE.get(key);
+  if (g) return g;
+
+  const isSUV = type === 'suv' || type === 'mpv';
+  const isMPV = type === 'mpv';
+  const isSport = type === 'sport';
+  const isHatch = type === 'hatch';
+  const L = T.l;
+  const bottomY = bodyY - bodyH * 0.45;
+  const beltY = bodyY + bodyH * 0.48;
+  const roofY = bodyY + bodyH * 0.5 + cabinH;
+  const noseZ = L * 0.47;
+  const hoodZ = L * 0.24;
+  const tailZ = -L * 0.47;
+  const windTopZ = cabinZ + cabinL * 0.22;
+  const rearTopZ = cabinZ - cabinL * (isSUV || isHatch || isMPV ? 0.4 : 0.28);
+
+  const s = new THREE.Shape();
+  s.moveTo(tailZ + 0.06, bottomY);
+  s.lineTo(noseZ - 0.08, bottomY);
+  s.quadraticCurveTo(noseZ, bottomY + 0.06, noseZ - 0.02, bodyY + 0.04);
+  s.quadraticCurveTo(noseZ - 0.05, beltY - 0.08, hoodZ, beltY);
+  s.lineTo(windTopZ, roofY);
+  s.lineTo(rearTopZ, roofY);
+  if (isSUV || isHatch || isMPV) {
+    s.lineTo(tailZ + 0.06, beltY);
+  } else {
+    s.lineTo(cabinZ - cabinL * 0.48, beltY + 0.04);
+    s.lineTo(tailZ + 0.05, beltY - (isSport ? 0.02 : 0.05));
+  }
+  s.lineTo(tailZ, bodyY - 0.04);
+  s.quadraticCurveTo(tailZ, bottomY + 0.04, tailZ + 0.06, bottomY);
+
+  const width = T.w * 0.88;
+  g = new THREE.ExtrudeGeometry(s, {
+    depth: width,
+    bevelEnabled: true,
+    bevelThickness: 0.04,
+    bevelSize: 0.035,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  g.translate(0, 0, -width * 0.5);
+  g.rotateY(-Math.PI / 2);
+  g.computeVertexNormals();
+  CAR_GEO_CACHE.set(key, g);
+  return g;
 }
 
 function addPlate(g, x, y, z, rotY, text = 'HR 06 BT 4021') {
@@ -130,6 +198,8 @@ function addPlate(g, x, y, z, rotY, text = 'HR 06 BT 4021') {
 
 function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
   const g = new THREE.Group();
+  const dynamicNodes = new Set();
+  const wheelReg = { spinGroups: [], frontPivots: [], wheelRadii: [], dynamicNodes };
   const tireMat = SHARED_MATS.tire;
   const rimMat = SHARED_MATS.rim;
   const trimMat = SHARED_MATS.trim;
@@ -142,7 +212,6 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
   const isEV = type === 'ev_sedan';
   const isSport = type === 'sport';
   const isHatch = type === 'hatch';
-  const isPremium = type === 'premium' || isEV;
 
   const bodyY = isSUV ? 0.68 : isSport ? 0.48 : 0.56;
   const bodyH = isSUV ? 0.56 : isSport ? 0.38 : 0.44;
@@ -150,27 +219,36 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
   const cabinL = isMPV ? T.l * 0.68 : isHatch ? T.l * 0.56 : isSUV ? T.l * 0.62 : T.l * 0.48;
   const cabinZ = isMPV ? -T.l * 0.08 : isHatch ? -T.l * 0.1 : isSUV ? -T.l * 0.12 : -T.l * 0.04;
 
-  // Lower chassis + sculpted sloped hood, recessed front grille, splitter & flared wheel arches
-  const hoodMesh = makeMesh(boxG(T.w * 0.9, bodyH * 0.46, T.l * 0.3), pm, 0, bodyY + bodyH * 0.36, T.l * 0.29);
-  hoodMesh.rotation.x = 0.09;
-  const frontDam = makeMesh(boxG(T.w * 0.96, 0.14, 0.22), trimMat, 0, bodyY - bodyH * 0.44, T.l * 0.48, false);
-  const grilleRecess = makeMesh(boxG(T.w * 0.56, bodyH * 0.42, 0.08), trimMat, 0, bodyY - 0.02, T.l * 0.475, false);
-  const grilleBar = makeMesh(boxG(T.w * 0.48, 0.04, 0.1), chromeMat, 0, bodyY + 0.01, T.l * 0.485, false);
-  const badge = makeMesh(cylG(0.055, 0.055, 0.04, 8), chromeMat, 0, bodyY + 0.02, T.l * 0.49, false);
+  // Sculpted continuous side-silhouette extruded hull (hood -> A-pillar -> roof -> C-pillar -> deck)
+  const hullGeo = getSculptedHullGeo(type, T, bodyY, bodyH, cabinH, cabinZ, cabinL);
+  const hullMesh = makeMesh(hullGeo, pm, 0, 0, 0, true);
+  const frontDam = makeMesh(boxG(T.w * 0.94, 0.12, 0.2), trimMat, 0, bodyY - bodyH * 0.43, T.l * 0.47, false);
+  const grilleRecess = makeMesh(boxG(T.w * 0.58, bodyH * 0.38, 0.08), trimMat, 0, bodyY - 0.03, T.l * 0.475, false);
+  const grilleBar = makeMesh(boxG(T.w * 0.5, 0.035, 0.1), chromeMat, 0, bodyY + 0.01, T.l * 0.486, false);
+  const grilleBar2 = makeMesh(boxG(T.w * 0.44, 0.025, 0.1), chromeMat, 0, bodyY - 0.07, T.l * 0.484, false);
+  const badge = makeMesh(cylG(0.055, 0.055, 0.04, 8), chromeMat, 0, bodyY + 0.02, T.l * 0.492, false);
   badge.rotation.x = Math.PI / 2;
 
   g.add(
-    makeMesh(boxG(T.w * 0.96, bodyH * 0.94, T.l * 0.93), pm, 0, bodyY, 0),
-    makeMesh(boxG(T.w * 1.01, bodyH * 0.26, T.l * 0.72), trimMat, 0, bodyY - bodyH * 0.35, 0, false),
-    hoodMesh,
+    hullMesh,
+    makeMesh(boxG(T.w * 0.97, bodyH * 0.5, T.l * 0.88), pm, 0, bodyY - bodyH * 0.06, 0, false),
+    makeMesh(boxG(T.w * 0.99, bodyH * 0.22, T.l * 0.68), trimMat, 0, bodyY - bodyH * 0.36, 0, false),
     frontDam,
-    // Front & Rear contoured bumpers
-    makeMesh(boxG(T.w + 0.04, 0.18, 0.2), trimMat, 0, bodyY - bodyH * 0.3, T.l * 0.485),
-    makeMesh(boxG(T.w + 0.04, 0.2, 0.2), trimMat, 0, bodyY - bodyH * 0.3, -T.l * 0.485),
+    // Sculpted Front & Rear contoured bumpers with lower diffuser trim
+    makeMesh(boxG(T.w * 0.99, 0.17, 0.18), trimMat, 0, bodyY - bodyH * 0.31, T.l * 0.475),
+    makeMesh(boxG(T.w * 0.99, 0.19, 0.18), trimMat, 0, bodyY - bodyH * 0.31, -T.l * 0.475),
     grilleRecess,
     grilleBar,
+    grilleBar2,
     badge
   );
+
+  // Dual Chrome Exhaust Tips + Rear Diffuser Accent
+  [-1, 1].forEach((s) => {
+    const tip = makeMesh(cylG(0.042, 0.042, 0.14, 7), chromeMat, s * T.w * 0.32, bodyY - bodyH * 0.36, -T.l * 0.495, false);
+    tip.rotation.x = Math.PI / 2;
+    g.add(tip);
+  });
 
   // Flared Wheel Arch Fenders over all 4 wheel wells (gives crisp realistic car silhouette)
   const wzArch = T.l * 0.32;
@@ -179,10 +257,10 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
     [wzArch, -wzArch].forEach((az) => {
       g.add(
         makeMesh(
-          boxG(0.09, 0.1, archR * 1.55),
+          boxG(0.08, 0.09, archR * 1.55),
           trimMat,
-          s * (T.w * 0.49),
-          bodyY - bodyH * 0.04,
+          s * (T.w * 0.485),
+          bodyY - bodyH * 0.05,
           az,
           false
         )
@@ -190,76 +268,70 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
     });
   });
 
-  // Rear boot or SUV tail or Sport spoiler
+  // Rear Sport spoiler
   if (isSport) {
-    const fastbackRear = makeMesh(boxG(T.w * 0.88, bodyH * 0.4, T.l * 0.24), pm, 0, bodyY + bodyH * 0.36, -T.l * 0.34);
-    fastbackRear.rotation.x = -0.14;
     g.add(
-      fastbackRear,
-      makeMesh(boxG(T.w * 0.9, 0.06, 0.26), trimMat, 0, bodyY + bodyH * 0.88, -T.l * 0.43, false),
-      makeMesh(boxG(0.08, 0.22, 0.08), trimMat, -T.w * 0.32, bodyY + bodyH * 0.66, -T.l * 0.43, false),
-      makeMesh(boxG(0.08, 0.22, 0.08), trimMat, T.w * 0.32, bodyY + bodyH * 0.66, -T.l * 0.43, false)
+      makeMesh(boxG(T.w * 0.88, 0.055, 0.24), trimMat, 0, bodyY + bodyH * 0.84, -T.l * 0.43, false),
+      makeMesh(boxG(0.075, 0.2, 0.08), trimMat, -T.w * 0.32, bodyY + bodyH * 0.64, -T.l * 0.43, false),
+      makeMesh(boxG(0.075, 0.2, 0.08), trimMat, T.w * 0.32, bodyY + bodyH * 0.64, -T.l * 0.43, false)
     );
-  } else if (isEV) {
-    const evDeck = makeMesh(boxG(T.w * 0.9, bodyH * 0.38, T.l * 0.25), pm, 0, bodyY + bodyH * 0.36, -T.l * 0.33);
-    evDeck.rotation.x = -0.16;
-    g.add(evDeck);
-  } else if (!isHatch && !isSUV) {
-    // Sedan / Premium sculpted trunk deck
-    const trunkDeck = makeMesh(boxG(T.w * 0.92, bodyH * 0.42, T.l * 0.22), pm, 0, bodyY + bodyH * 0.32, -T.l * 0.35);
-    trunkDeck.rotation.x = -0.05;
-    g.add(trunkDeck);
   }
 
   if (isSUV) {
     // Roof rails
     [-1, 1].forEach((s) =>
-      g.add(makeMesh(boxG(0.06, 0.06, cabinL * 0.9), trimMat, s * T.w * 0.38, bodyY + bodyH / 2 + cabinH + 0.05, cabinZ, false))
+      g.add(makeMesh(boxG(0.06, 0.06, cabinL * 0.84), trimMat, s * T.w * 0.38, bodyY + bodyH / 2 + cabinH + 0.05, cabinZ, false))
     );
   }
 
-  // Interior: Dashboard, Steering wheel, Front & Rear seats
+  // Interior: Dashboard, Rotating Steering Wheel, Front & Rear seats
   const dashY = bodyY + bodyH * 0.4;
+  const steeringWheel = makeMesh(
+    new THREE.TorusGeometry(0.14, 0.025, 6, 14),
+    trimMat,
+    -T.w * 0.22,
+    dashY + 0.14,
+    cabinZ + cabinL * 0.24,
+    false
+  );
+  dynamicNodes.add(steeringWheel);
   g.add(
     makeMesh(boxG(T.w * 0.78, 0.18, 0.32), trimMat, 0, dashY, cabinZ + cabinL * 0.32, false),
-    makeMesh(new THREE.TorusGeometry(0.14, 0.025, 6, 14), trimMat, -T.w * 0.22, dashY + 0.14, cabinZ + cabinL * 0.24, false),
+    steeringWheel,
     makeMesh(boxG(0.42, 0.42, 0.36), seatMat, -T.w * 0.22, bodyY + 0.22, cabinZ, false),
     makeMesh(boxG(0.42, 0.42, 0.36), seatMat, T.w * 0.22, bodyY + 0.22, cabinZ, false),
     makeMesh(boxG(T.w * 0.72, 0.38, 0.36), seatMat, 0, bodyY + 0.22, cabinZ - cabinL * 0.32, false)
   );
 
-  // Cabin roof & sculpted sloped windshields + side greenhouse windows
-  const roofY = bodyY + bodyH / 2 + cabinH;
+  // Sloped windshields + side greenhouse windows slightly recessed around extruded roof shell
   const cabCenterY = bodyY + bodyH / 2 + cabinH * 0.48;
-  const fWind = makeMesh(boxG(T.w * 0.82, cabinH * 1.12, 0.06), glassMat, 0, cabCenterY, cabinZ + cabinL * 0.46, false);
+  const fWind = makeMesh(boxG(T.w * 0.82, cabinH * 1.12, 0.06), glassMat, 0, cabCenterY, cabinZ + cabinL * 0.44, false);
   fWind.rotation.x = -0.52;
-  const rWind = makeMesh(boxG(T.w * 0.8, cabinH * 1.06, 0.06), glassMat, 0, cabCenterY, cabinZ - cabinL * 0.45, false);
+  const rWind = makeMesh(boxG(T.w * 0.8, cabinH * 1.06, 0.06), glassMat, 0, cabCenterY, cabinZ - cabinL * 0.44, false);
   rWind.rotation.x = isSUV || isHatch ? 0.28 : 0.56;
   g.add(
-    makeMesh(boxG(T.w * 0.82, 0.07, cabinL * 0.72), pm, 0, roofY, cabinZ),
-    // Side window greenhouse
-    makeMesh(boxG(T.w * 0.81, cabinH * 0.92, cabinL * 0.78), glassMat, 0, cabCenterY - 0.01, cabinZ, false),
+    makeMesh(boxG(T.w * 0.91, cabinH * 0.86, cabinL * 0.72), glassMat, 0, cabCenterY - 0.01, cabinZ, false),
     fWind,
     rWind
   );
-  // Slanted A/B/C Pillars + Side mirrors + Chrome door handles & door trim strip
+  // Slanted A/B/C Pillars + Body-colored Side Mirrors + Chrome door handles & beltline
   [-1, 1].forEach((s) => {
-    const aPillar = makeMesh(boxG(0.065, cabinH * 1.14, 0.07), trimMat, s * T.w * 0.4, cabCenterY, cabinZ + cabinL * 0.44, false);
+    const aPillar = makeMesh(boxG(0.06, cabinH * 1.12, 0.07), trimMat, s * T.w * 0.43, cabCenterY, cabinZ + cabinL * 0.42, false);
     aPillar.rotation.x = -0.52;
-    const cPillar = makeMesh(boxG(0.08, cabinH * 1.06, 0.1), pm, s * T.w * 0.4, cabCenterY, cabinZ - cabinL * 0.43, false);
+    const cPillar = makeMesh(boxG(0.075, cabinH * 1.04, 0.1), pm, s * T.w * 0.43, cabCenterY, cabinZ - cabinL * 0.42, false);
     cPillar.rotation.x = isSUV || isHatch ? 0.28 : 0.56;
     g.add(
       aPillar,
-      makeMesh(boxG(0.055, cabinH * 0.94, 0.07), trimMat, s * T.w * 0.41, cabCenterY, cabinZ - 0.02, false),
+      makeMesh(boxG(0.055, cabinH * 0.92, 0.07), trimMat, s * T.w * 0.44, cabCenterY, cabinZ - 0.02, false),
       cPillar,
-      makeMesh(boxG(0.18, 0.095, 0.11), pm, s * (T.w * 0.5 + 0.07), bodyY + bodyH * 0.48, cabinZ + cabinL * 0.34, false),
-      makeMesh(boxG(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.5 + 0.01), bodyY + 0.09, cabinZ + 0.12, false),
-      makeMesh(boxG(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.5 + 0.01), bodyY + 0.09, cabinZ - 0.42, false),
+      makeMesh(boxG(0.18, 0.095, 0.11), pm, s * (T.w * 0.49 + 0.08), bodyY + bodyH * 0.46, cabinZ + cabinL * 0.34, false),
+      makeMesh(boxG(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.49 + 0.01), bodyY + 0.09, cabinZ + 0.12, false),
+      makeMesh(boxG(0.035, 0.04, 0.15), chromeMat, s * (T.w * 0.49 + 0.01), bodyY + 0.09, cabinZ - 0.42, false),
       makeMesh(boxG(0.02, 0.035, T.l * 0.42), trimMat, s * (T.w * 0.49), bodyY - bodyH * 0.12, -0.05, false)
     );
   });
 
-  // Wheels & wheel radius
+  // Wheels & wheel radius (front wheels steer + all wheels spin cleanly)
   const wr = isSUV ? 0.41 : 0.35;
   const wz = T.l * 0.32;
   [
@@ -267,25 +339,32 @@ function buildPassengerCar(type, T, pm, hl, bl, indL, indR, revL) {
     [1, 1],
     [-1, -1],
     [1, -1],
-  ].forEach(([a, b]) => addWheel(g, a * (T.w * 0.48), wr, b * wz, wr, 0.24, tireMat, rimMat));
+  ].forEach(([a, b]) => addWheel(g, a * (T.w * 0.46), wr, b * wz, wr, 0.24, tireMat, rimMat, b > 0, wheelReg));
 
-  // Headlights, Taillights, Indicators, Reverse Lights & Plates
+  // Angled Wrap-around Headlights, Taillights, Indicators, Reverse Lights & Plates
   [-1, 1].forEach((a) => {
+    const hlM = makeMesh(boxG(0.36, 0.14, 0.09), hl, a * T.w * 0.33, bodyY + 0.04, T.l * 0.47, false);
+    hlM.rotation.y = a * 0.14;
+    const blM = makeMesh(boxG(0.38, 0.14, 0.09), bl, a * T.w * 0.33, bodyY + 0.06, -T.l * 0.47, false);
+    blM.rotation.y = -a * 0.12;
     g.add(
-      makeMesh(boxG(0.36, 0.16, 0.08), hl, a * T.w * 0.34, bodyY + 0.04, T.l * 0.48, false),
-      makeMesh(boxG(0.38, 0.16, 0.08), bl, a * T.w * 0.34, bodyY + 0.06, -T.l * 0.48, false),
-      makeMesh(boxG(0.14, 0.1, 0.08), revL, a * T.w * 0.22, bodyY + 0.05, -T.l * 0.48, false)
+      hlM,
+      blM,
+      makeMesh(boxG(0.14, 0.09, 0.08), revL, a * T.w * 0.21, bodyY + 0.05, -T.l * 0.475, false)
     );
   });
   g.add(
-    makeMesh(boxG(0.12, 0.12, 0.08), indL, T.w * 0.44, bodyY + 0.04, T.l * 0.48, false),
-    makeMesh(boxG(0.12, 0.12, 0.08), indL, T.w * 0.44, bodyY + 0.06, -T.l * 0.48, false),
-    makeMesh(boxG(0.12, 0.12, 0.08), indR, -T.w * 0.44, bodyY + 0.04, T.l * 0.48, false),
-    makeMesh(boxG(0.12, 0.12, 0.08), indR, -T.w * 0.44, bodyY + 0.06, -T.l * 0.48, false)
+    makeMesh(boxG(0.11, 0.11, 0.08), indL, T.w * 0.43, bodyY + 0.04, T.l * 0.46, false),
+    makeMesh(boxG(0.11, 0.11, 0.08), indL, T.w * 0.43, bodyY + 0.06, -T.l * 0.46, false),
+    makeMesh(boxG(0.11, 0.11, 0.08), indR, -T.w * 0.43, bodyY + 0.04, T.l * 0.46, false),
+    makeMesh(boxG(0.11, 0.11, 0.08), indR, -T.w * 0.43, bodyY + 0.06, -T.l * 0.46, false)
   );
-  addPlate(g, 0, bodyY - 0.12, T.l * 0.495, 0);
-  addPlate(g, 0, bodyY - 0.12, -T.l * 0.495, Math.PI);
+  addPlate(g, 0, bodyY - 0.12, T.l * 0.485, 0);
+  addPlate(g, 0, bodyY - 0.12, -T.l * 0.485, Math.PI);
 
+  g.userData._wheelReg = wheelReg;
+  g.userData._steeringWheel = steeringWheel;
+  g.userData._dynamicNodes = dynamicNodes;
   return g;
 }
 
@@ -968,10 +1047,14 @@ export function createCarMesh(type, x, z, heading, paintHex = null, opts = {}) {
   }
 
   const doorPivot = g.userData?._doorPivot || null;
+  const wheelReg = g.userData?._wheelReg || null;
+  const steeringWheel = g.userData?._steeringWheel || null;
+  const dynamicNodes = g.userData?._dynamicNodes || null;
   const detailMeshes = [];
-  // Freeze all static child mesh matrices (saves thousands of Matrix4 compositions per frame)
+  // Freeze static child mesh matrices while keeping dynamic steering/wheel pivots live
   g.traverse((ch) => {
-    if (ch !== g && ch !== doorPivot && ch.parent !== doorPivot) {
+    const isDynamic = dynamicNodes?.has(ch) || dynamicNodes?.has(ch.parent);
+    if (ch !== g && ch !== doorPivot && ch.parent !== doorPivot && !isDynamic) {
       ch.updateMatrix();
       ch.matrixAutoUpdate = false;
       if (ch.isMesh && ch.geometry) {
@@ -1016,6 +1099,8 @@ export function createCarMesh(type, x, z, heading, paintHex = null, opts = {}) {
     indR,
     revL,
     doorPivot,
+    wheelReg,
+    steeringWheel,
     h: heading,
     v: 0,
     pi: 0,

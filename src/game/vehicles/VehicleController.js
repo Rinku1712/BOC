@@ -210,6 +210,24 @@ export class VehicleController {
     car.rotation.x = pitchSlope + u.suspPitch;
     car.rotation.z = u.suspRoll;
 
+    // Live wheel roll & front wheel steering + interior steering wheel turn
+    if (u.wheelReg) {
+      const spinGroups = u.wheelReg.spinGroups;
+      const radii = u.wheelReg.wheelRadii;
+      const frontPivots = u.wheelReg.frontPivots;
+      const targetSteer = st * 0.4;
+      u._steerVis = (u._steerVis || 0) + (targetSteer - (u._steerVis || 0)) * Math.min(1, dt * 12);
+      for (let wi = 0; wi < frontPivots.length; wi++) {
+        frontPivots[wi].rotation.y = u._steerVis;
+      }
+      for (let wi = 0; wi < spinGroups.length; wi++) {
+        spinGroups[wi].rotation.x += (u.v * dt) / (radii[wi] || 0.35);
+      }
+    }
+    if (u.steeringWheel) {
+      u.steeringWheel.rotation.z = (u._steerVis || 0) * 3.2;
+    }
+
     player.x = car.position.x;
     player.y = car.position.y;
     player.z = car.position.z;

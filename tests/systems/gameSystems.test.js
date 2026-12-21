@@ -1523,4 +1523,99 @@ describe('Game Core Systems', () => {
     expect(audio.playBrakeScreech(0.8)).toBe(false);
     expect(nm.staticPeople.length).toBeGreaterThanOrEqual(5);
   });
+
+  it('maintains natural tight traffic spacing, solid flyover & ground dividers, textured NPC faces, and sculpted rotating-wheel cars', () => {
+    const scene = new THREE.Scene();
+    const cs = new CollisionSystem();
+    const audio = new AudioSystem();
+    const nm = new NPCManager(scene);
+    const vm = new VehicleManager(scene);
+    const vc = new VehicleController(scene);
+    buildEnvironment(scene, cs);
+
+    // 1. Natural urban queue spacing (no 6-10m unnatural air gaps between queued vehicles)
+    const tm = new TrafficManager(scene, vm, nm, audio);
+    const player = createInitialPlayerState();
+    player.x = 20;
+    player.z = 44;
+    const lead = tm.ai[0];
+    const trail = tm.ai[1];
+    lead.dir = 1;
+    trail.dir = 1;
+    lead.x = 30;
+    lead.v = 0;
+    lead.impactPause = 2.0;
+    lead.c.position.set(30, 0, 46.5);
+    lead.c.visible = true;
+    trail.x = 20;
+    trail.v = 9;
+    trail.c.position.set(20, 0, 46.5);
+    trail.c.visible = true;
+    for (let i = 0; i < 45; i++) {
+      tm.update(0.05, { player, drivingCar: null, ewLight: 'G', barClosed: false, toast: () => {} });
+    }
+    const queueCenterDist = Math.abs(lead.c.position.x - trail.c.position.x);
+    expect(queueCenterDist).toBeLessThan(8.2);
+    expect(queueCenterDist).toBeGreaterThan(4.5);
+
+    // 2. Solid flyover side barriers, ramp barriers & Barsat Rd ground median
+    // Elevated Haryana Expressway West concrete side divider at x = 289.6, z = -120, y = 6.8
+    const divCar = createCarMesh('sedan', 290.8, -120, -Math.PI / 2);
+    divCar.position.y = 6.8;
+    divCar.userData.v = 14;
+    vc.stepDriving(divCar, 0.08, {
+      keys: { KeyW: true },
+      joy: { x: 0, y: 0 },
+      player,
+      cameraSystem: { yaw: 0 },
+      audioSystem: audio,
+      collisionSystem: cs,
+    });
+    // Vehicle clamped smoothly inside deck without crossing barrier, falling below deck, or getting stuck
+    expect(divCar.position.x).toBeGreaterThan(290.2);
+    expect(divCar.position.y).toBeGreaterThanOrEqual(6.7);
+    expect(divCar.userData.v).toBeLessThan(14);
+
+    // Ramp barrier enforcement even when y = 0.8m (< 1.4m old bug threshold)
+    const rampCar = createCarMesh('sedan', 135.8, -230, Math.PI / 2);
+    rampCar.position.y = 0.8;
+    rampCar.userData.v = 10;
+    expect(cs.resolveVehicle(rampCar)).toBe(true);
+    expect(rampCar.position.x).toBeLessThan(135.8);
+
+    // Ground underpass beneath elevated expressway remains unobstructed
+    const underCar = createCarMesh('sedan', 295, -120, 0);
+    underCar.position.y = 0;
+    expect(cs.resolveVehicle(underCar)).toBe(false);
+
+    // Ground median divider on Barsat Rd (327, 0) physically blocks crossing while (295, 0) intersection stays open
+    const medCar = createCarMesh('sedan', 327, 0.4, Math.PI);
+    medCar.position.y = 0;
+    expect(cs.resolveVehicle(medCar)).toBe(true);
+
+    // 3. NPC & Arjun realistic face details (face canvas map, iris/sclera/brow/lip meshes)
+    const person = createPersonRig(scene, 0x2563eb, null, 0xb98462, 0.14, { role: 'office' });
+    expect(person.head.children.length).toBeGreaterThanOrEqual(10);
+    const arjun = createArjunRig();
+    expect(arjun.head.children.length).toBeGreaterThanOrEqual(10);
+
+    // 4. Sculpted car model + live rotating wheels, front steering pivots, and steering wheel
+    const car = createCarMesh('sedan', 0, 0, 0);
+    expect(car.userData.wheelReg).toBeDefined();
+    expect(car.userData.wheelReg.spinGroups.length).toBe(4);
+    expect(car.userData.wheelReg.frontPivots.length).toBe(2);
+    expect(car.userData.steeringWheel).toBeDefined();
+    car.userData.v = 12;
+    vc.stepDriving(car, 0.1, {
+      keys: { KeyW: true, KeyD: true },
+      joy: { x: 0, y: 0 },
+      player,
+      cameraSystem: { yaw: 0 },
+      audioSystem: audio,
+      collisionSystem: cs,
+    });
+    expect(car.userData.wheelReg.spinGroups[0].rotation.x).not.toBe(0);
+    expect(car.userData.wheelReg.frontPivots[0].rotation.y).not.toBe(0);
+    expect(car.userData.steeringWheel.rotation.z).not.toBe(0);
+  });
 });

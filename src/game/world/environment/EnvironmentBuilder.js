@@ -277,13 +277,14 @@ export function buildEnvironment(scene, collisionSystem) {
 
   // 4. EXPANDED PANIPAT ROAD NETWORK (Barsat Rd clean & accessible to PVR/Mall, zero road through Tau Devi Lal Park)
   // Barsat Road (z = 0, x = 295..535): 16m wide divided boulevard straight to UNITY ONE MORE & PVR
+  // Medians placed cleanly between cross-roads (295, 360, 440, 515) so intersections stay 100% open
   addRoad(242, 16, 416, 0, false);
-  for (let segX = 315; segX <= 495; segX += 46) {
+  for (const segX of [327, 400, 477]) {
     scene.add(
-      makeMesh(new THREE.BoxGeometry(34, 0.28, 0.8), makeMat(0xb8bcc2), segX, 0.14, 0, false),
-      makeMesh(new THREE.BoxGeometry(34, 0.06, 0.22), makeMat(0xe5a93c), segX, 0.29, 0, false)
+      makeMesh(new THREE.BoxGeometry(28, 0.28, 0.8), makeMat(0xb8bcc2), segX, 0.14, 0, false),
+      makeMesh(new THREE.BoxGeometry(28, 0.06, 0.22), makeMat(0xe5a93c), segX, 0.29, 0, false)
     );
-    collisionSystem.addBox(segX, 0, 34, 0.82, 1.0, { vehicleOnly: true });
+    collisionSystem.addBox(segX, 0, 28, 0.82, 1.0, { vehicleOnly: true });
   }
   [-9.5, 9.5].forEach((fz) => {
     const fp = makeMesh(new THREE.PlaneGeometry(236, 3), footpathMat, 415, 0.032, fz, false);
@@ -406,20 +407,6 @@ export function buildEnvironment(scene, collisionSystem) {
       const gaps = !isX && sideOff > 0 && f.eastBarrierGaps ? f.eastBarrierGaps : [];
       addBarrierSegments(f.deckStart, f.deckEnd, sideOff, gaps);
     });
-    // Physical concrete Jersey center median divider along Haryana Elevated Expressway main spans
-    if (f.id === 'haryana_elevated_main') {
-      [
-        [f.deckStart, -32],
-        [32, f.deckEnd],
-      ].forEach(([m0, m1]) => {
-        const mLen = m1 - m0;
-        const mMid = (m0 + m1) * 0.5;
-        scene.add(
-          makeMesh(new THREE.BoxGeometry(0.42, 0.78, mLen), barrierMat, f.crossCenter, h + 0.39, mMid, false),
-          makeMesh(new THREE.BoxGeometry(0.44, 0.08, mLen), lineMat, f.crossCenter, h + 0.79, mMid, false)
-        );
-      });
-    }
 
     // Instanced Streetlights along elevated deck (minimal draw calls)
     const lampStep = deckLen > 400 ? 52 : 26;

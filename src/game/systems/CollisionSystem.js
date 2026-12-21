@@ -388,19 +388,6 @@ export class CollisionSystem {
         hitAny = true;
         lastIsBarrier = true;
       }
-
-      // Solid center concrete Jersey divider on Haryana Elevated Expressway (haryana_elevated_main)
-      if (f.id === 'haryana_elevated_main' && Math.abs(entity.z) >= 32 && entity.z >= f.deckStart && entity.z <= f.deckEnd) {
-        const minCenterOff = 0.21 + radius;
-        if (Math.abs(hit.crossOffset) < minCenterOff) {
-          const laneSide = hit.crossOffset >= 0 ? 1 : -1;
-          entity.x = f.crossCenter + laneSide * minCenterOff;
-          lastNx = laneSide;
-          lastNz = 0;
-          hitAny = true;
-          lastIsBarrier = true;
-        }
-      }
     } else if (hits.length >= 2) {
       // Inside merge throat with East slip ramps: keep West edge guardrail solid cleanly
       const mainHit = hits.find((h) => h.flyover.id === 'haryana_elevated_main');

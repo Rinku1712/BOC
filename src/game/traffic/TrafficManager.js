@@ -966,8 +966,8 @@ export class TrafficManager {
       if (tc.c.visible) setVehicleLod(tc.c, tVisSq <= detailSq);
     }
 
-      // Enforce mutual ground vehicle separation (zero overlapping traffic or parked cars)
-      this._separateGroundVehicles(player, drivingCar, obsBuf);
+    // Enforce mutual ground vehicle separation (zero overlapping traffic or parked cars)
+    this._separateGroundVehicles(player, drivingCar, obsBuf);
 
     // Hit checks & vehicle bumps when driving (oriented hull capsules, tangential slide, suspension impulse, zero snap)
     if (drivingCar) {
